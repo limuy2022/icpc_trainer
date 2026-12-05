@@ -29,6 +29,7 @@ import HistoryView from "@/components/workspace/history-view";
 import WorkspaceErrorBoundary from "@/components/workspace-error-boundary";
 import BankView from "@/components/workspace/bank-view";
 import ChatView from "@/components/workspace/chat-view";
+import { useAbilityRecommendations } from "@/hooks/use-ability-recommendations";
 import { useTrainingSync } from "@/hooks/use-training-sync";
 import { useCoachJobs } from "@/hooks/use-coach-jobs";
 import { useWorkspaceRoute } from "@/hooks/use-workspace-route";
@@ -99,6 +100,18 @@ function Workspace({
   const [cfRating, setCfRating] = useState<number|null>(user.cf_rating ?? null);
   const [ratingModal, setRatingModal] = useState(false);
   const preset = ratingRange(cfRating);
+  const ability = useAbilityRecommendations({
+    enabled: loaded && (view === "bank" || view === "statistics"),
+    cfRating,
+    sessions,
+    save,
+  });
+  const focusPanel = useRef<"problem-filters" | "ability-title" | null>(null);
+  useEffect(() => {
+    const target = focusPanel.current;
+    focusPanel.current = null;
+    if (target) document.getElementById(target)?.focus();
+  }, [view]);
   const [min, setMin] = useState(() => ratingRange(user.cf_rating).min),
     [max, setMax] = useState(() => ratingRange(user.cf_rating).max),
     [tags, setTags] = useState<string[]>([]),
@@ -343,6 +356,20 @@ function Workspace({
   useEffect(()=>{
     if(isLesson){setDraft("");setChatError("");}
   },[isLesson,current]);
+  function applyTagFilter(tag: string, [min, max]: [number, number]) {
+    setTags([tag]);
+    setMin(min);
+    setMax(max);
+    setQuery("");
+    setPage(1);
+    setExclude(true);
+    if (view === "bank") document.getElementById("problem-filters")?.focus();
+    else {
+      focusPanel.current = "problem-filters";
+      navigate("bank");
+    }
+  }
+  const abilityActions = { onOpenLesson: startLesson, onPracticeTag: applyTagFilter };
   function navigate(next: typeof view) {
     if (next !== "training") pauseAll();
     openRoute(next,next==="training"&&selectedSession&&sessionView(selectedSession)!=="training"?null:undefined);
@@ -698,10 +725,16 @@ function Workspace({
         {view === "admin" && user.role === "admin" && (
           <AdminPanel onModelsChanged={refreshModels} />
         )}
-        {view === "statistics" && <StatisticsPanel save={save} />}
+        {view === "statistics" && <StatisticsPanel save={save} ability={ability} abilityActions={abilityActions} />}
         {(view==="lessons"||(isLesson&&!session&&loaded))&&<LessonLibrary sessions={sessions} ready={loaded} onStart={startLesson} onMasteryChange={(topicId,mastered)=>setSessions(previous=>setLessonMastered(previous,topicId,mastered))}/>}
         {view === "bank" && (
           <BankView
+            ability={ability}
+            abilityActions={abilityActions}
+            onOpenPortrait={() => {
+              focusPanel.current = "ability-title";
+              navigate("statistics");
+            }}
             bank={bank}
             loading={loading}
             bankError={bankError}

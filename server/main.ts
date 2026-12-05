@@ -5,6 +5,7 @@ import { coachJobs, initCoachJobs } from "./coach-jobs"
 import { saveModelPreferences } from "./model-preferences"
 import { profile } from "./profile"
 import { statistics } from "./statistics"
+import { recommendations } from "./recommendations"
 import { discoverModels } from "./model-discovery"
 import { configResponse } from "./config"
 import { createServer } from "node:http"
@@ -121,6 +122,10 @@ const server = createServer(async (req, res) => {
           break
         case "/api/config":
           response = configResponse(request)
+          break
+        case "/api/recommendations":
+          expectMethod(req, "GET")
+          response = await recommendations(request)
           break
         case "/api/stats":
           expectMethod(req, "GET")

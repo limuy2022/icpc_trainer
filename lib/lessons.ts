@@ -47,22 +47,33 @@ export function lessonWikiUrl(path:string){
 export function isLessonMastered(lesson:Session["lesson"]){
  return lesson?.mastered??(lesson?.mastery==="implement");
 }
-export function setLessonMastered(sessions:Session[],topicId:string,mastered:boolean):Session[]{
- const index=sessions.findIndex(session=>session.lesson?.topicId===topicId);
- if(index<0){
-  const session=newLessonSession(topicId);
-  return [{...session,lesson:{...session.lesson!,mastered}},...sessions];
- }
- return sessions.map((session,i)=>i===index?{...session,lesson:{...session.lesson!,mastered}}:session);
+export function setLessonMastered(sessions: Session[], topicId: string, mastered: boolean): Session[] {
+  const index = sessions.findIndex(session => session.lesson?.topicId === topicId);
+  if (index < 0) {
+    const session = newLessonSession(topicId);
+    return [{ ...session, lesson: { ...session.lesson!, mastered } }, ...sessions];
+  }
+  const lastPracticedAt = mastered ? new Date().toISOString() : sessions[index].lesson?.lastPracticedAt;
+  return sessions.map((session, i) =>
+    i === index ? { ...session, lesson: { ...session.lesson!, mastered, lastPracticedAt } } : session,
+  );
 }
 export function lessonDefinition(value:unknown){const input=value as {topicId?:string;stage?:string}|undefined;if(!input)return undefined;const topic=lessonCatalog.find(t=>t.id===input.topicId),stage=lessonStages.find(s=>s.id===input.stage);return topic&&stage?{topic,stage}:undefined;}
 export function newLessonSession(topicId:string,profile?:Session["assistantProfile"]):Session{
  const topic=lessonCatalog.find(t=>t.id===topicId);if(!topic)throw Error("学习专题不存在");
  const session=newAssistantSession();return {...session,id:"lesson-"+topic.id,problem:{...session.problem,id:"lesson-"+topic.id,name:topic.name},lesson:{topicId,stage:"prerequisites",completed:[],mastery:"learning"},assistantProfile:{style:profile?.style||"auto",known:profile?.known||"",goal:topic.goal,topic:topic.id}};
 }
-export function completeLessonStage(session:Session):Session {
- if(!session.lesson||!lessonDefinition(session.lesson))return session;
- const completed=[...new Set([...session.lesson.completed,session.lesson.stage])];
- const index=lessonStages.findIndex(s=>s.id===session.lesson!.stage);
- return {...session,lesson:{...session.lesson,completed,stage:lessonStages[Math.min(index+1,lessonStages.length-1)].id}};
+export function completeLessonStage(session: Session): Session {
+  if (!session.lesson || !lessonDefinition(session.lesson)) return session;
+  const { stage, completed, lastPracticedAt } = session.lesson;
+  const index = lessonStages.findIndex(item => item.id === stage);
+  return {
+    ...session,
+    lesson: {
+      ...session.lesson,
+      completed: [...new Set([...completed, stage])],
+      lastPracticedAt: completed.includes(stage) ? lastPracticedAt : new Date().toISOString(),
+      stage: lessonStages[Math.min(index + 1, lessonStages.length - 1)].id,
+    },
+  };
 }

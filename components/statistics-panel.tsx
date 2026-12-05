@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   BarChart3,
 } from "lucide-react"
+import AbilityPortrait, { type AbilityActions, type AbilityRequest } from "./ability-portrait"
 import { api } from "@/lib/api-client"
 import type { StatsResponse } from "@/lib/api-types"
 const TimeTrend = lazy(() => import("./time-trend-chart"))
@@ -22,8 +23,12 @@ const kindName: Record<string, string> = {
 }
 export default function StatisticsPanel({
   save,
+  ability,
+  abilityActions,
 }: {
   save: () => Promise<void>
+  ability: AbilityRequest
+  abilityActions: AbilityActions
 }) {
   useLocale()
   const [data, setData] = useState<StatsResponse | null>(null),
@@ -149,6 +154,7 @@ export default function StatisticsPanel({
           </article>
         ))}
       </section>
+      <AbilityPortrait request={ability} {...abilityActions} />
       {data && (
         <>
           <p className="usage-note">

@@ -1,5 +1,6 @@
 "use client"
 import { t as ui, useLocale } from "@/lib/locale"
+import { TargetedRecommendations, type AbilityActions, type AbilityRequest } from "@/components/ability-portrait"
 import DifficultyBadge, { DifficultyGuide } from "@/components/difficulty-badge"
 import { difficultyOptions } from "@/lib/rating-range"
 import { tagLabels, problemUrl } from "@/lib/types"
@@ -25,6 +26,9 @@ import type { ProblemsResponse } from "@/lib/api-types"
 
 /** Problem discovery: hero, stats, filters, paginated problem table. */
 export default function BankView({
+  ability,
+  abilityActions,
+  onOpenPortrait,
   bank,
   loading,
   bankError,
@@ -54,6 +58,9 @@ export default function BankView({
   start,
   setRatingModal,
 }: {
+  ability: AbilityRequest
+  abilityActions: AbilityActions
+  onOpenPortrait: () => void
   bank: ProblemsResponse | null
   loading: boolean
   bankError: string
@@ -261,7 +268,8 @@ export default function BankView({
           )}
         </div>
       </div>
-      <section className="filter-panel">
+      <TargetedRecommendations request={ability} {...abilityActions} onOpenPortrait={onOpenPortrait} start={start} hideTags={hideTags} />
+      <section className="filter-panel" id="problem-filters" tabIndex={-1}>
         <div className="filter-top">
           <label className="range-label">
             {ui("难度范围")}

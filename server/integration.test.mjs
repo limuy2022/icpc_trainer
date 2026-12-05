@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import {createHash} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {spawn,spawnSync} from 'node:child_process';
@@ -10,12 +11,22 @@ const port=18549,base=`http://127.0.0.1:${port}`;
 const env={...process.env,PORT:String(port),DATABASE_PATH:join(temp,'test.sqlite'),MODEL_ENCRYPTION_KEY:'17'.repeat(32),GLM_API_KEY:'test-seed-not-real',COOKIE_SECURE:'false',APP_ORIGIN:base};
 const initial='Test-Admin-Password-284!';
 const init=spawnSync(process.execPath,['admin.mjs','init-admin'],{cwd:resolve('release'),env,input:JSON.stringify({username:'admin',password:initial}),encoding:'utf8'});assert.equal(init.status,0,init.stderr);
-const server=spawn(process.execPath,['server.mjs'],{cwd:resolve('release'),env,stdio:['ignore','pipe','pipe']});let logs='';server.stderr.on('data',d=>logs+=d);
+const server=spawn(process.execPath,['server.mjs'],{cwd:resolve('release'),env,stdio:['ignore','pipe','pipe']});const serverExit = once(server, 'exit');
+let logs='';server.stderr.on('data',d=>logs+=d);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-async function call(path,{body,method=body?'POST':'GET',cookie='',origin=base}={}){const r=await fetch(base+path,{method,headers:{'Content-Type':'application/json',Cookie:cookie,Origin:origin},body:body?JSON.stringify(body):undefined});return {status:r.status,data:r.headers.get('content-type')?.includes('json')?await r.json():await r.arrayBuffer(),cookie:r.headers.get('set-cookie')?.split(';')[0]};}
+async function call(path,{body,method=body?'POST':'GET',cookie='',origin=base,signal}={}){const r=await fetch(base+path,{method,signal,headers:{'Content-Type':'application/json',Cookie:cookie,Origin:origin},body:body?JSON.stringify(body):undefined});return {status:r.status,data:r.headers.get('content-type')?.includes('json')?await r.json():await r.arrayBuffer(),cookie:r.headers.get('set-cookie')?.split(';')[0]};}
 try{
- for(let i=0;i<40;i++){try{if((await call('/api/health')).status===200)break;}catch{/* intentionally ignored */}await sleep(100);}
+ let ready = false;
+ for (let i = 0; i < 40 && server.exitCode === null; i++) {
+  try {
+   ready = (await call('/api/health', { signal: AbortSignal.timeout(250) })).status === 200;
+   if (ready) break;
+  } catch {/* server not ready */}
+  await sleep(100);
+ }
+ assert.ok(ready, `Standalone server did not start. ${logs}`);
  assert.equal((await call('/api/coach-jobs')).status,401);
+ assert.equal((await call('/api/recommendations')).status,401);
  assert.equal((await call('/api/profile')).status,401);assert.equal((await call('/api/stats')).status,401);assert.equal((await call('/api/problems')).status,401);assert.equal((await call('/api/admin/users')).status,401);
  assert.equal((await call('/api/auth',{body:{username:'admin',password:'wrong'}})).status,401);
  let login=await call('/api/auth',{body:{username:'admin',password:initial}});assert.equal(login.status,200);let admin=login.cookie;assert.equal(login.data.user.password_hash,undefined);
@@ -45,6 +56,16 @@ try{
  for(const rating of [-1,5001,1600.5,'1600'])assert.equal((await call('/api/profile',{cookie:admin,method:'PATCH',body:{cfRating:rating}})).status,400);
  preference=await call('/api/profile',{cookie:admin,method:'PATCH',body:{cfRating:null}});assert.deepEqual(preference.data.range,{min:1400,max:1800});
  await call('/api/profile',{cookie:admin,method:'PATCH',body:{cfRating:1600}});
+ const recommendations = await call('/api/recommendations', { cookie: admin });
+ assert.equal(recommendations.status, 200);
+ assert.equal(recommendations.data.profile.targetRating, 1600);
+ assert.ok(recommendations.data.profile.topics.length > 0);
+ assert.ok(recommendations.data.recommendations.length >= 4);
+ assert.ok(recommendations.data.recommendations.every(item => item.problem.id !== record.problem.id));
+ assert.ok(['live', 'snapshot'].includes(recommendations.data.bankSource));
+ assert.ok(Number.isFinite(Date.parse(recommendations.data.generatedAt)));
+ assert.equal((await call('/api/recommendations', { cookie: admin, method: 'POST' })).status, 405);
+
  const modelConfig=(await call('/api/config',{cookie:admin})).data;
  const siteId=modelConfig.models[0].id;
  assert.equal((await call('/api/register',{method:'GET'})).status,405);
@@ -126,4 +147,4 @@ try{
  assert.equal((await call('/api/admin/users',{cookie:admin,method:'PATCH',body:{id:memberId,disabled:true}})).status,200);assert.equal((await call('/api/config',{cookie:member})).status,401);
  await call('/api/auth',{cookie:admin,method:'DELETE'});assert.equal((await call('/api/config',{cookie:admin})).status,401);
  console.log('PASS: public registration without privilege escalation, browser-only personal keys, credential upload endpoints disabled, key-free prompt preparation, site-key grant/revoke, CSRF/endpoint/foreign-ID rejection, forced password change, session revocation, member/admin isolation, account disable, CSRF, concurrent-save conflict, record isolation, encrypted model keys, endpoint restrictions, deduplicated training stats, token accounting, cache reuse, statistics isolation, persistent rating preferences, profile validation/CSRF/isolation, backup and logout.');
-}finally{server.kill('SIGTERM');await new Promise(r=>server.once('exit',r));rmSync(temp,{recursive:true,force:true});}
+}finally{server.kill('SIGTERM');await serverExit;rmSync(temp,{recursive:true,force:true});}

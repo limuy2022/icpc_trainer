@@ -179,6 +179,13 @@ export function mergeTraining(
             localLesson.mastered === baseLesson?.mastered
               ? remoteLesson.mastered
               : localLesson.mastered,
+          lastPracticedAt: [
+            localLesson.lastPracticedAt,
+            remoteLesson.lastPracticedAt,
+          ]
+            .filter((value): value is string => typeof value === "string")
+            .sort()
+            .at(-1),
           completed: [
             ...new Set([...remoteLesson.completed, ...localLesson.completed]),
           ],

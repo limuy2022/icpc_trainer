@@ -1,3 +1,4 @@
+import type { AbilityRecommendationsPayload } from "./ability-profile"
 import type { CoachJob } from "./coach-job"
 import type { ReasoningLevel } from "./reasoning"
 import type { LearnerMemory } from "./learner-memory"
@@ -33,6 +34,8 @@ export type ProblemsResponse = {
   source: string
   updatedAt: string
 }
+export type RecommendationsResponse = AbilityRecommendationsPayload
+
 export type SessionsResponse = {
   sessions?: Session[]
   revision: number

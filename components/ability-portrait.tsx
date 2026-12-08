@@ -1,4 +1,6 @@
 "use client"
+import { useState } from "react"
+import { sortAbilityTopics } from "@/lib/workspace-filters"
 import { RefreshCw } from "lucide-react"
 import { t as ui, useLocale } from "@/lib/locale"
 import type {
@@ -176,7 +178,10 @@ export default function AbilityPortrait({
   ...actions
 }: AbilityActions & { request: AbilityRequest }) {
   useLocale()
+  const [hideUnexplored, setHideUnexplored] = useState(false)
+  const [sort, setSort] = useState<"mastery" | "recent">("mastery")
   const profile = request.data?.profile
+  const topics = sortAbilityTopics(profile?.topics ?? [], hideUnexplored, sort)
   return (
     <section className="ability-panel" aria-labelledby="ability-title">
       <div className="ability-heading">
@@ -210,25 +215,58 @@ export default function AbilityPortrait({
             </div>
           </div>
           <AbilitySuggestions profile={profile} {...actions} />
-          <h3>{ui("标签掌握情况")}</h3>
+          <div className="ability-topic-heading">
+            <h3>{ui("标签掌握情况")}</h3>
+            <div className="workspace-filters">
+              <label className="ability-filter-toggle">
+                <input
+                  type="checkbox"
+                  checked={hideUnexplored}
+                  onChange={(event) => setHideUnexplored(event.target.checked)}
+                />
+                {ui("隐藏未探索")}
+              </label>
+              <select
+                aria-label={ui("标签排序")}
+                value={sort}
+                onChange={(event) =>
+                  setSort(
+                    event.target.value === "recent" ? "recent" : "mastery",
+                  )
+                }
+              >
+                <option value="mastery">{ui("按掌握度")}</option>
+                <option value="recent">{ui("按最近练习")}</option>
+              </select>
+            </div>
+          </div>
+          {!topics.length && <p>{ui("暂无符合筛选条件的标签。")}</p>}
           <div className="ability-grid">
-            {profile.topics.map((topic) => (
-              <article className="ability-card" key={topic.tag}>
+            {topics.map((topic) => (
+              <article
+                className="ability-card"
+                data-status={topic.status}
+                key={topic.tag}
+              >
                 <h4>{ui(topic.label)}</h4>
                 <div className="ability-meta">
-                  <span className="ability-pill">
+                  <span className="ability-pill ability-status">
                     {ui(statusLabels[topic.status])}
                   </span>
                   <span>{ui(confidenceLabels[topic.confidence])}</span>
                 </div>
                 {topic.status !== "unexplored" && (
                   <div className="ability-score">
-                    <meter
+                    <div
+                      className="ability-score-track"
+                      role="meter"
                       aria-label={ui("掌握度")}
-                      min={0}
-                      max={100}
-                      value={topic.score}
-                    />
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={topic.score}
+                    >
+                      <span style={{ width: `${topic.score}%` }} />
+                    </div>
                     <span>{topic.score}/100</span>
                   </div>
                 )}

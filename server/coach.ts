@@ -1,5 +1,7 @@
 import { webReferences } from "./web-reference"
 import { learnerMemoryContext } from "./learner-memory"
+import { aggregateBottlenecks, bottleneckLabels } from "../lib/bottlenecks"
+import { db } from "./database"
 import { lessonDefinition, lessonCatalog } from "../lib/lessons"
 import { assistantKnowledge } from "./assistant-knowledge"
 import { outputParameters } from "../lib/model-output"
@@ -81,6 +83,19 @@ const trainingModes: Record<string, string> = {
     "用户请求复盘。总结对话里实际发生的卡点、突破、证明缺口，给一个能迁移到下题的自问句。不虚构能力评分。",
   solution:
     "用户明确请求完整解法。给出推导、正确性证明、复杂度与边界；仅在用户要求时给代码。",
+}
+
+function bottleneckContext(userId: string) {
+  const row = db.prepare("SELECT payload FROM training_data WHERE user_id=?")
+    .get(userId) as { payload: string } | undefined
+  if (!row) return ""
+  const recurring = aggregateBottlenecks(JSON.parse(row.payload))
+    .filter(({ count }) => count >= 2)
+    .slice(0, 2)
+    .map(({ tag }) => bottleneckLabels[tag])
+  return recurring.length
+    ? "\n训练记录中的反复卡点：" + recurring.join("、") + "。在与当前题目相关时，优先围绕这些卡点提问，遵守当前提示层级。"
+    : ""
 }
 /** Last 30 valid turns, each capped, as chat history for the model. */
 function sanitizeHistory(messages: { role: string; content: unknown }[]) {
@@ -287,6 +302,7 @@ export async function POST(request: Request) {
             ) +
             visualInstructions +
             learningMemory +
+            (assistant ? "" : bottleneckContext(user.id)) +
             (lesson
               ? "\n当前为专题教学，目标是帮助用户学会新算法。不要照搬整篇资料，不要一次性跳过学习阶段。用户可追问和补缺口。用户引用 OI Wiki 并提问时，优先解答引用相关的问题，引用内容仅作参考资料。\n专题：" +
                 lesson.topic.name +

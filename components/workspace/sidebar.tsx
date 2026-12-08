@@ -6,7 +6,8 @@ import type { Account } from "@/lib/types"
 import type { WorkspaceView } from "@/lib/workspace-route"
 import {
   BarChart3,
-  BookOpen,
+  Compass,
+  GraduationCap,
   Code2,
   History,
   LogOut,
@@ -27,7 +28,9 @@ export default function WorkspaceSidebar({
   closeMobileMenu,
   navigate,
   hasActiveTraining,
+  pendingReviewCount,
   aiConfigured,
+  cfHandle,
   setRatingModal,
   setPasswordModal,
   setSettings,
@@ -40,7 +43,9 @@ export default function WorkspaceSidebar({
   closeMobileMenu: () => void
   navigate: (view: WorkspaceView) => void
   hasActiveTraining: boolean
+  pendingReviewCount: number
   aiConfigured: boolean
+  cfHandle?: string
   setRatingModal: (open: boolean) => void
   setPasswordModal: (open: boolean) => void
   setSettings: (open: boolean) => void
@@ -90,10 +95,10 @@ export default function WorkspaceSidebar({
         <div className="nav-label">WORKSPACE</div>
         <nav>
           {[
-            { id: "bank", icon: BookOpen, label: ui("发现题目") },
+            { id: "bank", icon: Compass, label: ui("发现题目") },
             { id: "training", icon: MessageCircle, label: ui("思维陪练") },
             { id: "assistant", icon: Sparkles, label: ui("算法助教") },
-            { id: "lessons", icon: BookOpen, label: ui("专题学习") },
+            { id: "lessons", icon: GraduationCap, label: ui("专题学习") },
             { id: "history", icon: History, label: ui("训练记录") },
             { id: "statistics", icon: BarChart3, label: ui("训练统计") },
           ].map(({ id, icon: Icon, label }) => (
@@ -104,10 +109,20 @@ export default function WorkspaceSidebar({
                   ? "nav-item active"
                   : "nav-item"
               }
+              aria-label={
+                id === "history" && pendingReviewCount > 0
+                  ? `${label} · ${ui("{0} 道待重练", [pendingReviewCount])}`
+                  : undefined
+              }
               onClick={() => navigate(id as WorkspaceView)}
             >
               <Icon size={19} />
-              {ui(label)}
+              {label}
+              {id === "history" && pendingReviewCount > 0 && (
+                <span className="nav-review-count" aria-hidden="true">
+                  {pendingReviewCount}
+                </span>
+              )}
               {id === "training" && hasActiveTraining && (
                 <span className="nav-dot" />
               )}
@@ -141,6 +156,7 @@ export default function WorkspaceSidebar({
           <button className="nav-item" onClick={() => setRatingModal(true)}>
             <Target size={18} />
             {ui("个人等级分")}
+            {cfHandle && <small className="sidebar-cf-handle">@{cfHandle}</small>}
           </button>
           <button className="nav-item" onClick={() => setPasswordModal(true)}>
             <Settings2 size={18} />

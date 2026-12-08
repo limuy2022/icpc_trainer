@@ -5,6 +5,7 @@ import { isLessonMastered, lessonCatalog } from "../lib/lessons"
 import { getBank } from "../lib/problem-bank"
 import type { Session } from "../lib/types"
 import type { XcpcProfile } from "../lib/xcpc-profile"
+import { readCfSync } from "./cf-sync"
 import { db } from "./database"
 import { requireUser } from "./security"
 
@@ -30,6 +31,7 @@ export async function recommendations(request: Request) {
       .filter((session) => session.kind !== "assistant" && !session.lesson)
       .map((session) => session.problem.id),
   )
+  for (const id of readCfSync(user.id)?.solvedIds ?? []) excludedIds.add(id)
   const activeTopics = new Set(
     sessions.flatMap((session) =>
       session.lesson && !isLessonMastered(session.lesson)

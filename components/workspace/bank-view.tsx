@@ -2,6 +2,7 @@
 import { t as ui, useLocale } from "@/lib/locale"
 import { TargetedRecommendations, type AbilityActions, type AbilityRequest } from "@/components/ability-portrait"
 import DifficultyBadge, { DifficultyGuide } from "@/components/difficulty-badge"
+import type { DailyPlan } from "@/lib/daily-plan"
 import { difficultyOptions } from "@/lib/rating-range"
 import { tagLabels, problemUrl } from "@/lib/types"
 import type { Problem } from "@/lib/types"
@@ -18,6 +19,7 @@ import {
   LoaderCircle,
   Search,
   Shuffle,
+  Sparkles,
   Target,
   TrendingUp,
 } from "lucide-react"
@@ -29,6 +31,10 @@ export default function BankView({
   ability,
   abilityActions,
   onOpenPortrait,
+  dailyPlan,
+  onDailyReview,
+  onBlindBox,
+  blindBoxBusy,
   bank,
   loading,
   bankError,
@@ -61,6 +67,10 @@ export default function BankView({
   ability: AbilityRequest
   abilityActions: AbilityActions
   onOpenPortrait: () => void
+  dailyPlan: DailyPlan
+  onDailyReview: () => void
+  onBlindBox: () => void
+  blindBoxBusy: boolean
   bank: ProblemsResponse | null
   loading: boolean
   bankError: string
@@ -91,6 +101,29 @@ export default function BankView({
   setRatingModal: (open: boolean) => void
 }) {
   useLocale()
+  const { review, newProblem, frontierLesson } = dailyPlan
+  const slots = [
+    {
+      label: ui("待巩固复习"),
+      title: review?.kind === "session"
+        ? review.session.blindBox ? ui("盲盒挑战") : review.session.problem.name
+        : review && ui("{0} · {1}–{2}", [ui(review.label), ...review.range]),
+      action: ui("继续复盘"),
+      run: onDailyReview,
+    },
+    {
+      label: ui("推荐新题"),
+      title: newProblem && ui("{0} · {1}", [newProblem.name, newProblem.rating]),
+      action: ui("开始陪练"),
+      run: () => { if (newProblem) start(newProblem) },
+    },
+    {
+      label: ui("前沿专题"),
+      title: frontierLesson && ui(frontierLesson.name),
+      action: ui("开始学习"),
+      run: () => { if (frontierLesson) abilityActions.onOpenLesson(frontierLesson.topicId) },
+    },
+  ]
   return (
     <main className="main-content">
       <section className="hero">
@@ -114,6 +147,10 @@ export default function BankView({
             <Shuffle size={17} />
             {ui("为我挑一道题")}
             <ArrowRight size={17} />
+          </button>
+          <button className="secondary blind-box-button" onClick={onBlindBox} disabled={blindBoxBusy}>
+            <Sparkles size={17} />
+            {ui("星图综合盲盒挑战")}
           </button>
           <span className="hero-caption">
             {ui("当前筛选 ·")}
@@ -169,6 +206,21 @@ export default function BankView({
             <span>{ui("01 — 不是每条路都笔直")}</span>
             <span>↗</span>
           </div>
+        </div>
+      </section>
+      <section className="daily-plan" aria-labelledby="daily-plan-title">
+        <h2 id="daily-plan-title">{ui("今日轻训练计划")}</h2>
+        <div className="daily-plan-slots">
+          {slots.map(({ label, title, action, run }) => (
+            <article key={label} className="daily-plan-slot">
+              <h3>{label}</h3>
+              <p>{title || ui("暂无建议")}</p>
+              <button type="button" className="secondary" disabled={!title} onClick={run}>
+                {action}
+                <ArrowRight size={14} />
+              </button>
+            </article>
+          ))}
         </div>
       </section>
       <section className="stats-grid">

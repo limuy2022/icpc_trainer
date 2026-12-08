@@ -25,12 +25,22 @@ try {
  __rows.set('123C',{payload:JSON.stringify(result),fetched_at:'2000-01-01'});globalThis.fetch=async()=>new Response('',{status:503});assert.equal((await getEditorial('123','C')).stale,true);
  await build({entryPoints:['server/coach.ts'],bundle:true,platform:'node',format:'esm',outfile:join(dir,'coach.mjs'),plugins:[{name:'coach-mocks',setup(b){
  for(const name of ['database','security','models','editorials'])b.onResolve({filter:new RegExp('^\\./'+name+'$')},()=>({path:name,namespace:'mock'}));
- b.onLoad({filter:/.*/,namespace:'mock'},a=>({contents:a.path==='database'?`export const db={prepare:()=>({get:()=>undefined,run:()=>{}})};export const transaction=f=>f();`:a.path==='security'?`export class HttpError extends Error {} export const checkOrigin=()=>{};export const requireUser=()=>({id:'test'});export const fail=(s,m)=>{throw Error(m)};`:a.path==='models'?`export const selectModel=()=>({id:'model',model:'generic-model',provider:'openai-compatible',base_url:'https://model.example/v1'});export const validateEndpoint=async()=>{};export const modelKey=()=> 'fake-key';`:`export const getEditorial=async()=>{if(globalThis.__missing)throw Error('missing');return globalThis.__editorial};`,loader:'js'}));
+ b.onLoad({filter:/.*/,namespace:'mock'},a=>({contents:a.path==='database'?`export const db={prepare:sql=>({get:id=>sql.includes('FROM training_data')&&id==='test'?globalThis.__training:undefined,run:()=>{}})};export const transaction=f=>f();`:a.path==='security'?`export class HttpError extends Error {} export const checkOrigin=()=>{};export const requireUser=()=>({id:'test'});export const fail=(s,m)=>{throw Error(m)};`:a.path==='models'?`export const selectModel=()=>({id:'model',model:'generic-model',provider:'openai-compatible',base_url:'https://model.example/v1'});export const validateEndpoint=async()=>{};export const modelKey=()=> 'fake-key';`:`export const getEditorial=async()=>{if(globalThis.__missing)throw Error('missing');return globalThis.__editorial};`,loader:'js'}));
  }}]});
  const {POST}=await import(join(dir,'coach.mjs'));globalThis.__editorial=result;let sent;calls=0;
  globalThis.fetch=async(url,options)=>{calls++;sent=JSON.parse(options.body);return Response.json({choices:[{message:{content:'讨论当前观察。'}}]});};
  const request=(extra={})=>new Request('https://trainer.example/api/coach',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({problemId:'123C',statement:paragraph,messages:[{role:'user',content:'My conjecture'}],mode:'hint1',...extra})});
  let response=await POST(request());assert.equal(response.status,200);let data=await response.json();assert.equal(data.editorial.status,'ready');assert.ok(sent.messages.some(m=>m.content.includes(result.text)));assert.ok(sent.messages[0].content.includes('只给一个观察方向'));assert.ok(!JSON.stringify(data).includes(paragraph));
+  assert.doesNotMatch(sent.messages[0].content, /反复卡点/);
+  globalThis.__training = { payload: JSON.stringify([
+    { bottlenecks: ['proof', 'reading', 'reading'] },
+    { bottlenecks: ['proof'] },
+    { kind: 'assistant', bottlenecks: ['reading'] },
+  ]) };
+  response = await POST(request());
+  assert.equal(response.status, 200);
+  assert.match(sent.messages[0].content, /反复卡点：结论证明。/);
+  assert.doesNotMatch(sent.messages[0].content, /读题理解/);
  response=await POST(request({language:'en'}));assert.equal(response.status,200);assert.ok(sent.messages[0].content.includes('Response language: English.'));assert.ok(sent.messages[0].content.includes('使用英文'));assert.ok(!sent.messages[0].content.includes('使用中文'));
  response=await POST(request({stream:true}));assert.equal(response.status,200);assert.ok(response.headers.get('content-type').includes('ndjson'));const chunks=(await response.text()).trim().split('\n').map(line=>JSON.parse(line));assert.equal(chunks[0].type,'status');assert.ok(chunks.some(c=>c.type==='delta'));assert.equal(chunks.at(-1).type,'done');assert.equal(chunks.at(-1).text,'讨论当前观察。');
  globalThis.fetch=async()=>Response.json({choices:[{message:{content:'partial'},finish_reason:'length'}]});response=await POST(request({stream:true}));const failed=(await response.text()).trim().split('\n').map(line=>JSON.parse(line));assert.equal(failed.at(-1).type,'error');assert.ok(failed.at(-1).error.includes('达到上限'));assert.ok(!failed.some(c=>c.type==='done'));

@@ -4,6 +4,7 @@ import { memorySettings } from "./learner-memory"
 import { coachJobs, initCoachJobs } from "./coach-jobs"
 import { saveModelPreferences } from "./model-preferences"
 import { profile } from "./profile"
+import { readCfSync, startCfSyncScheduler, syncCodeforces } from "./cf-sync"
 import { statistics } from "./statistics"
 import { recommendations } from "./recommendations"
 import { discoverModels } from "./model-discovery"
@@ -113,6 +114,11 @@ const server = createServer(async (req, res) => {
             throttle("xcpc-profile:" + user.id, 10, 60000)
           response = await xcpcSettings(request, user.id)
           break
+        case "/api/cf-sync":
+          if (req.method === "POST")
+            throttle("cf-sync:" + user.id, 10, 60000)
+          response = await syncCodeforces(request, user.id)
+          break
         case "/api/profile":
           response = await profile(request)
           break
@@ -136,7 +142,12 @@ const server = createServer(async (req, res) => {
           break
         case "/api/problems":
           expectMethod(req, "GET")
-          response = await problems(request)
+          response = await problems(
+            request,
+            url.searchParams.get("excludeCf") === "1"
+              ? readCfSync(user.id)?.solvedIds
+              : undefined,
+          )
           break
         case "/api/statement":
           expectMethod(req, "GET")
@@ -292,4 +303,5 @@ const port = envPort()
 server.listen(port, "127.0.0.1", () =>
   console.log(`ICPC listening on 127.0.0.1:${port}`),
 )
+startCfSyncScheduler()
 process.on("SIGTERM", () => server.close(() => process.exit(0)))

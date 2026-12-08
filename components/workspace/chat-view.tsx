@@ -3,7 +3,7 @@ import { t as ui, currentLocale, useLocale } from "@/lib/locale"
 import { assistantSessionTitle } from "@/lib/assistant"
 import { outcomes } from "@/lib/training-labels"
 import { problemUrl } from "@/lib/types"
-import type { Session } from "@/lib/types"
+import type { Problem, Session } from "@/lib/types"
 import { LessonProgress } from "@/components/lesson-learning"
 const AssistantTools = lazy(() => import("@/components/assistant-tools"))
 import ProblemStatement from "@/components/problem-statement"
@@ -21,8 +21,6 @@ import {
   MessageCircle,
   NotebookPen,
   Pencil,
-  Play,
-  Pause,
   Send,
   Sparkles,
   Target,
@@ -31,8 +29,8 @@ import {
   ArrowUpRight,
 } from "lucide-react"
 import type { Dispatch, RefObject, SetStateAction } from "react"
-import { lazy, Suspense, useEffect, useRef, useState } from "react"
-import ElapsedClock, { ThinkingWait } from "@/components/workspace/elapsed-clock"
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react"
+import { ThinkingTimer, ThinkingWait } from "@/components/workspace/elapsed-clock"
 import type { StatementMetadata } from "@/lib/statement-header"
 
 const renderMarkdown = (text: string) => <Text text={text} />
@@ -126,6 +124,11 @@ export default function ChatView({
   setSettings,
   rememberLesson,
   quoteLesson,
+  userRating,
+  doneIds,
+  cfSyncedAt,
+  onStartProblem,
+  onPracticeTag,
   chatEnd,
   composerInput,
   draft,
@@ -154,6 +157,7 @@ export default function ChatView({
     mode?: string,
     edit?: SendEdit,
     retry?: boolean,
+    usePreset?: boolean,
   ) => Promise<void> | void
   messageEdit: {
     sessionId: string
@@ -195,6 +199,11 @@ export default function ChatView({
   setSettings: (open: boolean) => void
   rememberLesson: () => Promise<void>
   quoteLesson: (quote: string) => void
+  userRating?: number | null
+  doneIds: Set<string>
+  cfSyncedAt?: string
+  onStartProblem: (problem: Problem) => void
+  onPracticeTag: (tag: string, range: [number, number]) => void
   chatEnd: RefObject<HTMLDivElement | null>
   composerInput: RefObject<HTMLTextAreaElement | null>
   draft: string
@@ -214,6 +223,15 @@ export default function ChatView({
     session?.notes ?? "",
     patch,
     "notes",
+  )
+  const inProgressIds = useMemo(
+    () =>
+      new Set(
+        trainingSessions
+          .filter((s) => s.outcome === "training")
+          .map((s) => s.problem.id),
+      ),
+    [trainingSessions],
   )
   return (
     <>
@@ -243,7 +261,7 @@ export default function ChatView({
                   onClick={() => resume(s)}
                 >
                   {ui("继续")}
-                  {s.problem.id} · {s.problem.name}
+                  {s.blindBox ? ui("盲盒挑战") : `${s.problem.id} · ${s.problem.name}`}
                   <ArrowRight size={14} />
                 </button>
               ))}
@@ -268,12 +286,12 @@ export default function ChatView({
                 {ui(isLesson ? "专题列表" : "题库")}
               </button>
               <h1>
-                {!isAssistant && <span>{session.problem.id}</span>}
+                {!isAssistant && !session.blindBox && <span>{session.problem.id}</span>}
                 {isLesson
                   ? ui("专题学习") + " · " + ui(session.problem.name)
                   : isAssistant
                     ? ui(assistantSessionTitle(session))
-                    : session.problem.name}
+                    : session.blindBox ? ui("盲盒挑战") : session.problem.name}
               </h1>
               {!isAssistant && (
                 <div className="training-meta">
@@ -282,14 +300,16 @@ export default function ChatView({
                     {session.problem.rating}
                   </span>
                   <DifficultyBadge rating={session.problem.rating} />
-                  <a
-                    href={problemUrl(session.problem)}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    {ui("打开 CF 原题")}
-                    <ExternalLink size={13} />
-                  </a>
+                  {!session.blindBox && (
+                    <a
+                      href={problemUrl(session.problem)}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {ui("打开 CF 原题")}
+                      <ExternalLink size={13} />
+                    </a>
+                  )}
                   <span>{ui(outcomes[session.outcome])}</span>
                 </div>
               )}
@@ -308,9 +328,13 @@ export default function ChatView({
             )}
             {!isAssistant && (
               <div className="training-actions">
-                <button
-                  className="timer"
-                  onClick={() =>
+                <ThinkingTimer
+                  key={session.id}
+                  elapsedBase={session.elapsed}
+                  startedAt={session.startedAt}
+                  busy={busy}
+                  onHint={() => void send("hint1", undefined, false, true)}
+                  onToggle={() =>
                     session.startedAt
                       ? patch(session.id, {
                           elapsed:
@@ -325,14 +349,15 @@ export default function ChatView({
                         })
                       : patch(session.id, { startedAt: Date.now() })
                   }
+                />
+                <button
+                  className="primary"
+                  disabled={busy}
+                  onClick={() => {
+                    if (notesDraft !== session.notes) patch(session.id, { notes: notesDraft })
+                    onFinish()
+                  }}
                 >
-                  {session.startedAt ? <Pause size={15} /> : <Play size={15} />}
-                  <ElapsedClock
-                    elapsedBase={session.elapsed}
-                    startedAt={session.startedAt}
-                  />
-                </button>
-                <button className="primary" disabled={busy} onClick={onFinish}>
                   <Flag size={15} />
                   {ui("结束并记录")}
                 </button>
@@ -380,6 +405,12 @@ export default function ChatView({
                 onExplain={() => void send("lesson")}
                 onRemember={() => void rememberLesson()}
                 onQuote={quoteLesson}
+                userRating={userRating}
+                solvedIds={doneIds}
+                cfSyncedAt={cfSyncedAt}
+                inProgressIds={inProgressIds}
+                onStartProblem={onStartProblem}
+                onPracticeTag={onPracticeTag}
               />
             ) : isAssistant ? null : (
               <section id="problem-reader" className="statement-panel">
@@ -397,18 +428,20 @@ export default function ChatView({
                 </div>
                 <div className="statement-help">
                   {ui(
-                    "题面会自动读取并缓存，来源显示在正文下方。可编辑或粘贴修正。",
+                    session.blindBox
+                      ? "题面会自动读取并缓存。可编辑或粘贴修正。"
+                      : "题面会自动读取并缓存，来源显示在正文下方。可编辑或粘贴修正。",
                   )}
                 </div>
                 {statementBusy && (
                   <div className="inline-loading">
                     <LoaderCircle size={16} className="spin" />
-                    {ui("正在读取 CF 题面…")}
+                    {ui(session.blindBox ? "正在读取题面…" : "正在读取 CF 题面…")}
                   </div>
                 )}
                 {statementError && (
                   <div className="warning">
-                    {ui(statementError)}
+                    {ui(session.blindBox ? "题面暂时无法读取，请重试。" : statementError)}
                     <button onClick={() => setEditor(true)}>
                       {ui("粘贴题面")}
                     </button>
@@ -505,6 +538,7 @@ export default function ChatView({
                             </h3>
                           )}
                           <ProblemStatement
+                            hideTitle={session.blindBox}
                             text={session.statement}
                             metadata={statementParts.metadata}
                             render={
@@ -546,6 +580,7 @@ export default function ChatView({
                                 </div>
                               )}
                               <ProblemStatement
+                                hideTitle={session.blindBox}
                                 metadata={statementParts.metadata}
                                 text={translation.text}
                                 render={renderMarkdown}
@@ -588,7 +623,7 @@ export default function ChatView({
                         </section>
                       )}
                     </div>
-                    {session.statementSource && (
+                    {!session.blindBox && session.statementSource && (
                       <div className="statement-source">
                         {ui("来源：")}
                         <a
@@ -612,7 +647,7 @@ export default function ChatView({
                   </>
                 ) : !statementBusy && !statementError ? (
                   <div className="empty">
-                    <p>{ui("请从 CF 原题复制题面到这里。")}</p>
+                    <p>{ui(session.blindBox ? "请粘贴完整题面。" : "请从 CF 原题复制题面到这里。")}</p>
                     <button onClick={() => setEditor(true)}>
                       {ui("粘贴题面")}
                     </button>
@@ -667,27 +702,29 @@ export default function ChatView({
               </div>
               {!isAssistant && (
                 <div className="editorial-reference">
-                  {session.editorialReference?.status === "ready" ? (
-                    <span>
-                      {ui("最近回复已参考官方题解")}
-                      {session.editorialReference.stale
-                        ? ui("（旧缓存）")
-                        : ""}{" "}
-                      ·{" "}
-                      <a
-                        href={session.editorialReference.url}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        {ui("来源链接（含剧透）")}
-                      </a>
-                    </span>
-                  ) : (
-                    <span>
-                      {session.editorialReference?.status === "unavailable"
-                        ? ui("官方题解暂不可用；独立推导尚未核验")
-                        : ui("回复前会获取当前题目的官方题解，仅供教练核验")}
-                    </span>
+                  {!session.blindBox && (
+                    session.editorialReference?.status === "ready" ? (
+                      <span>
+                        {ui("最近回复已参考官方题解")}
+                        {session.editorialReference.stale
+                          ? ui("（旧缓存）")
+                          : ""}{" "}
+                        ·{" "}
+                        <a
+                          href={session.editorialReference.url}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          {ui("来源链接（含剧透）")}
+                        </a>
+                      </span>
+                    ) : (
+                      <span>
+                        {session.editorialReference?.status === "unavailable"
+                          ? ui("官方题解暂不可用；独立推导尚未核验")
+                          : ui("回复前会获取当前题目的官方题解，仅供教练核验")}
+                      </span>
+                    )
                   )}
                   <label>
                     <input
@@ -785,7 +822,7 @@ export default function ChatView({
                         allowVisuals={m.role === "assistant"}
                       />
                     )}
-                    {Boolean(m.sources?.length) && (
+                    {!session.blindBox && Boolean(m.sources?.length) && (
                       <div className="assistant-sources">
                         {m.sources?.map((source) => (
                           <a

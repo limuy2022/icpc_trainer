@@ -3,6 +3,8 @@ import {t as ui,useLocale,currentLocale} from "@/lib/locale";
 import { reasoningLabels, type ReasoningLevel } from "@/lib/reasoning";
 import XcpcProfileForm from "@/components/xcpc-profile-form";
 import RatingForm from "@/components/rating-form";
+import { blindBoxCriteria, buildDailyPlan, pickBlindBoxProblem } from "@/lib/daily-plan";
+import type { CfSyncData } from "@/lib/cf-sync";
 import { ratingRange } from "@/lib/rating-range";
 import StatisticsPanel from "@/components/statistics-panel";
 import { reviseConversation } from "@/lib/conversation";
@@ -99,6 +101,36 @@ function Workspace({
     [bankError, setBankError] = useState("");
   const [cfRating, setCfRating] = useState<number|null>(user.cf_rating ?? null);
   const [ratingModal, setRatingModal] = useState(false);
+  const [cfSync, setCfSync] = useState<CfSyncData | null>(null);
+  const [profileLoaded, setProfileLoaded] = useState(false);
+  const currentRating = useRef(cfRating);
+  const applyRating = useCallback((rating: number | null) => {
+    currentRating.current = rating;
+    setCfRating(rating);
+    const next = ratingRange(rating);
+    setMin(next.min);
+    setMax(next.max);
+    setPage(1);
+  }, []);
+  function openRatingModal(open: boolean) {
+    if (open) setProfileLoaded(false);
+    setRatingModal(open);
+  }
+  useEffect(() => {
+    const controller = new AbortController();
+    api<{ cfSync: CfSyncData | null; cfRating: number | null }>("/api/profile", { signal: controller.signal })
+      .then(({ cfSync, cfRating }) => {
+        if (controller.signal.aborted) return;
+        setCfSync(cfSync);
+        if (currentRating.current !== cfRating) applyRating(cfRating);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!controller.signal.aborted) setProfileLoaded(true);
+      });
+    return () => controller.abort();
+  }, [applyRating, ratingModal]);
+  const cfSyncedAt = cfSync?.syncedAt;
   const preset = ratingRange(cfRating);
   const ability = useAbilityRecommendations({
     enabled: loaded && (view === "bank" || view === "statistics"),
@@ -106,6 +138,15 @@ function Workspace({
     sessions,
     save,
   });
+  const [blindBoxBusy, setBlindBoxBusy] = useState(false);
+  const blindBoxRequest = useRef(false);
+  const dailyPlan = useMemo(() => buildDailyPlan({
+    sessions,
+    profile: ability.data?.profile ?? null,
+    problems: bank?.items ?? [],
+    recommendations: ability.data?.recommendations,
+    cfSync,
+  }), [sessions, ability.data, bank, cfSync]);
   const focusPanel = useRef<"problem-filters" | "ability-title" | null>(null);
   useEffect(() => {
     const target = focusPanel.current;
@@ -217,6 +258,10 @@ function Workspace({
     const t = setTimeout(() => setToast(""), 4500);
     return () => clearTimeout(t);
   }, [toast]);
+  const doneIds = useMemo(
+    () => new Set([...completed.map((s) => s.problem.id), ...(cfSync?.solvedIds ?? [])]),
+    [completed, cfSync],
+  );
   const exclusions = exclude
     ? completed.map((s) => s.problem.id).join(",")
     : "";
@@ -234,6 +279,7 @@ function Workspace({
         sort,
         page: String(page),
         exclude: exclusions,
+        excludeCf: exclude ? "1" : "0",
       });
       api<Bank>("/api/problems?" + params, { signal: controller.signal })
         .then((d) => {
@@ -253,7 +299,7 @@ function Workspace({
       clearTimeout(t);
       controller.abort();
     };
-  }, [view, min, max, tags, query, sort, page, exclusions]);
+  }, [view, min, max, tags, query, sort, page, exclusions, exclude, cfSyncedAt]);
   useEffect(() => {
     if(!["training","assistant","lesson"].includes(view)||!loaded)return;
     const container=chatEnd.current?.parentElement;
@@ -395,13 +441,13 @@ function Workspace({
       : s.startedAt?{...s,elapsed:s.elapsed+Math.max(0,Math.floor((timestamp-s.startedAt)/1000)),startedAt:null}:s));
     if(!restored.statement)void loadStatement(restored.problem,restored.id);
   },[view,current,loaded,loadStatement,openRoute,pauseAll,setSessions]);
-  function start(p: Problem) {
+  function start(p: Problem, blindBox = false) {
     if (!loaded) {
       setToast("训练记录尚未加载，请稍后重试");
       return;
     }
     pauseAll();
-    const previous = sessions.find(
+    const previous = blindBox ? undefined : sessionsRef.current.find(
       (s) => sessionView(s)==="training" && s.problem.id === p.id && s.outcome === "training",
     );
     let id = previous?.id;
@@ -412,6 +458,7 @@ function Workspace({
       const next: Session = {
         id,
         problem: p,
+        ...(blindBox ? { blindBox: true } : {}),
         messages: [],
         statement: "",
         notes: "",
@@ -444,6 +491,60 @@ function Workspace({
     setEditor(false);
     patch(s.id, { startedAt: s.outcome === "training" ? Date.now() : null });
   }
+  function reviewDailyPlan() {
+    const review = dailyPlan.review;
+    if (review?.kind === "session") resume(review.session);
+    if (review?.kind === "filter") applyTagFilter(review.tag, review.range);
+  }
+  async function startBlindBox() {
+    if (!loaded || blindBoxRequest.current) return;
+    blindBoxRequest.current = true;
+    setBlindBoxBusy(true);
+    const path = window.location.href;
+    const profile = ability.data?.profile ?? null;
+    const { tags, min, max } = blindBoxCriteria(sessionsRef.current, profile, cfSync);
+    const select = (problems: Problem[]) => pickBlindBoxProblem({
+      sessions: sessionsRef.current, profile, problems, solvedIds: doneIds, cfSync,
+    });
+    const fetchCandidates = async (min: number, max: number) => {
+      const params = new URLSearchParams({
+        min: String(min),
+        max: String(max),
+        tags: [...tags].join(";"),
+        tagMatch: "any",
+        exclude: completed.map((s) => s.problem.id).join(","),
+        excludeCf: "1",
+        limit: "60",
+      });
+      return (await api<Bank>("/api/problems?" + params)).items;
+    };
+    try {
+      const local = [
+        ...(bank?.items ?? []),
+        ...(ability.data?.recommendations.map(({ problem }) => problem) ?? []),
+      ];
+      let problem: Problem | null;
+      try {
+        problem = select(await fetchCandidates(min, max)) ??
+          select([...await fetchCandidates(1, 5000), ...local]);
+      } catch {
+        problem = select(local);
+        if (!problem) throw new Error("Blind-box problem lookup failed");
+      }
+      if (window.location.href !== path) return;
+      if (!problem) {
+        setToast("星图标签下暂无可用的未解题目。");
+        return;
+      }
+      start(problem, true);
+      setToast("盲盒模式已隐藏题目标签与来源，祝你临场识题顺利！");
+    } catch {
+      if (window.location.href === path) setToast("盲盒选题失败，请稍后重试。");
+    } finally {
+      blindBoxRequest.current = false;
+      setBlindBoxBusy(false);
+    }
+  }
   async function random() {
     setLoading(true);
     try {
@@ -453,6 +554,7 @@ function Workspace({
         tags: tags.join(";"),
         q: query,
         exclude: exclusions,
+        excludeCf: exclude ? "1" : "0",
         random: "1",
       });
       const d = await api<Bank>("/api/problems?" + params);
@@ -526,7 +628,12 @@ function Workspace({
     setDraft(message.content);setMessageEdit(null);setChatError("");
     setToast("消息已撤回，原内容已放回输入框");
   }
-  async function send(mode = "discuss", edit?: { index: number; original: string; content: string }, retry = false) {
+  async function send(
+    mode = "discuss",
+    edit?: { index: number; original: string; content: string },
+    retry = false,
+    usePreset = false,
+  ) {
     if (!session || busy || sending.current || !loaded) return;
     if (!aiConfigured) {
       setSettings(true);
@@ -559,7 +666,7 @@ function Workspace({
     if (edit && session.messages[edit.index]?.content !== edit.original) {
       setChatError("这条消息已在另一页面修改，请取消编辑后重新打开。");return;
     }
-    const content = edit ? edit.content.trim() : retry ? (session.messages.at(-1)?.role === "user" ? session.messages.at(-1)!.content : "") : draft.trim() || prompts[mode];
+    const content = edit ? edit.content.trim() : retry ? (session.messages.at(-1)?.role === "user" ? session.messages.at(-1)!.content : "") : (usePreset ? "" : draft.trim()) || prompts[mode];
     if (!content) return;
     const id = session.id;
     const last = session.messages[session.messages.length - 1];
@@ -578,7 +685,7 @@ function Workspace({
     setPartialReply(null);
     setChatRequestId("");
     setChatError("");
-    if (!edit && (!retry || draft.trim() === content)) setDraft("");
+    if (!usePreset && !edit && (!retry || draft.trim() === content)) setDraft("");
     setMessageEdit(null);
     patch(id, {
       messages,
@@ -621,7 +728,7 @@ function Workspace({
         drainPartial();
         const job:CoachJob={id:"browser-"+crypto.randomUUID(),sessionId:id,branchHash:"",status:"done",text:result.text,reasoning:result.reasoning||"",result:{...result,editorial:prepared.editorial,sources:prepared.sources,lesson:prepared.lesson},createdAt:new Date().toISOString()};
         setSessions(prev=>prev.map(s=>s.id===id?applyJobReply(s,job,conversationBranch(s)===expected):s));setPartialReply(null);
-      }catch(error){drainPartial();setChatError(controller.signal.aborted?"已停止生成，未完成内容未写入历史。":(error as Error).message);if(!edit&&!retry)setDraft(content);}
+      }catch(error){drainPartial();setChatError(controller.signal.aborted?"已停止生成，未完成内容未写入历史。":(error as Error).message);if(!usePreset&&!edit&&!retry)setDraft(content);}
       finally{directAbort.current=null;directGeneration.current=false;submittingJob.current=false;sending.current=false;setBusy(false);pollJobs.current();}
       return;
     }
@@ -633,7 +740,7 @@ function Workspace({
         method:"POST",
         body:{jobId,sessionId:id,branchHash:hash,assistant:isAssistant,useLearningMemory:session.useLearningMemory!==false,lesson:session.lesson,assistantProfile:session.assistantProfile,sessionSnapshot:{...session,messages:messages.map(({role,content,generationId,lessonStage})=>({role,content,...(generationId?{generationId}:{}),...(lessonStage?{lessonStage}:{})})),messagesVersion,startedAt:null,elapsed:session.elapsed+(session.startedAt?Math.max(0,Math.floor((Date.now()-session.startedAt)/1000)):0),hints:mode==="solution"?4:mode.startsWith("hint")?Math.max(session.hints,Number(mode.slice(-1))):session.hints,recoveredVersions:undefined},statement:splitStatement(session.statement).text,problem:`${session.problem.id} ${session.problem.name}`,problemId:session.problem.id,allowUnverified,language:currentLocale(),notes:session.notes,modelId,reasoningEffort,mode,messages:messages.slice(-30).map(({role,content})=>({role,content}))},
       });
-    }catch(error){setChatError((error as Error).message);if(!edit&&!retry)setDraft(content);}
+    }catch(error){setChatError((error as Error).message);if(!usePreset&&!edit&&!retry)setDraft(content);}
     finally{submittingJob.current=false;pollJobs.current();}
   }
   function exportData() {
@@ -663,12 +770,13 @@ function Workspace({
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  function complete(outcome: Session["outcome"]) {
+  function complete(outcome: Session["outcome"], bottlenecks: NonNullable<Session["bottlenecks"]>) {
     if (!session) return;
     patch(session.id, {
       outcome:
         outcome === "independent" && session.hints > 0 ? "assisted" : outcome,
       takeaway,
+      bottlenecks,
       elapsed:
         session.elapsed +
         (session.startedAt
@@ -678,10 +786,9 @@ function Workspace({
       startedAt: null,
     });
     setFinish(false);
-    setToast("训练已记录。完成状态由你手动标记，未同步 CF 判题。");
+    setToast("训练已记录。站内训练的完成状态由你手动标记。");
     openRoute("history");
   }
-  const doneIds = new Set(completed.map((s) => s.problem.id));
   return (
     <div className="app-shell">
       <WorkspaceSidebar
@@ -691,9 +798,13 @@ function Workspace({
         mobileMenu={mobileMenu}
         closeMobileMenu={() => setMobileMenu(false)}
         navigate={navigate}
+        pendingReviewCount={
+          trainingSessions.filter((s) => s.outcome === "review").length
+        }
         hasActiveTraining={trainingSessions.some(s=>s.outcome==="training")}
         aiConfigured={aiConfigured}
-        setRatingModal={setRatingModal}
+        cfHandle={cfSync?.handle}
+        setRatingModal={openRatingModal}
         setPasswordModal={setPasswordModal}
         setSettings={setSettings}
         pauseAllAndLogout={async () => { pauseAll(); await save(); await logout(); }}
@@ -725,7 +836,23 @@ function Workspace({
         {view === "admin" && user.role === "admin" && (
           <AdminPanel onModelsChanged={refreshModels} />
         )}
-        {view === "statistics" && <StatisticsPanel save={save} ability={ability} abilityActions={abilityActions} />}
+        {view === "statistics" && (
+          <StatisticsPanel
+            save={save}
+            sessions={sessions}
+            ability={ability}
+            abilityActions={abilityActions}
+            onBlindBox={startBlindBox}
+            blindBoxBusy={blindBoxBusy || !loaded}
+            cfSync={cfSync ?? null}
+            onCfSync={() => openRatingModal(true)}
+            onMasteryChange={(topicId, mastered) =>
+              setSessions((previous) =>
+                setLessonMastered(previous, topicId, mastered),
+              )
+            }
+          />
+        )}
         {(view==="lessons"||(isLesson&&!session&&loaded))&&<LessonLibrary sessions={sessions} ready={loaded} onStart={startLesson} onMasteryChange={(topicId,mastered)=>setSessions(previous=>setLessonMastered(previous,topicId,mastered))}/>}
         {view === "bank" && (
           <BankView
@@ -735,6 +862,10 @@ function Workspace({
               focusPanel.current = "ability-title";
               navigate("statistics");
             }}
+            dailyPlan={dailyPlan}
+            onDailyReview={reviewDailyPlan}
+            onBlindBox={startBlindBox}
+            blindBoxBusy={blindBoxBusy || !loaded}
             bank={bank}
             loading={loading}
             bankError={bankError}
@@ -762,7 +893,7 @@ function Workspace({
             doneIds={doneIds}
             random={random}
             start={start}
-            setRatingModal={setRatingModal}
+            setRatingModal={openRatingModal}
           />
         )}
         <ChatView
@@ -813,6 +944,11 @@ function Workspace({
           setSettings={setSettings}
           rememberLesson={rememberLesson}
           quoteLesson={quoteLesson}
+          userRating={cfRating ?? ability.data?.profile?.estimatedLevel ?? null}
+          doneIds={doneIds}
+          cfSyncedAt={cfSyncedAt}
+          onStartProblem={start}
+          onPracticeTag={applyTagFilter}
           chatEnd={chatEnd}
           composerInput={composerInput}
           draft={draft}
@@ -834,7 +970,38 @@ function Workspace({
         )}
       </div>
 
-      {ratingModal && <Modal label={ui("等级分设置")} closeLabel={ui("关闭等级分设置")} onClose={()=>setRatingModal(false)}><RatingForm rating={cfRating} onSaved={rating=>{setCfRating(rating);const next=ratingRange(rating);setMin(next.min);setMax(next.max);setPage(1);setRatingModal(false);setToast("个人等级分已保存，选题难度已更新");}}/><XcpcProfileForm/></Modal>}
+      {ratingModal && (
+        <Modal
+          label={ui("Codeforces 账号绑定与等级分")}
+          closeLabel={ui("关闭等级分设置")}
+          onClose={() => setRatingModal(false)}
+        >
+          {!profileLoaded ? (
+            <p role="status">{ui("正在读取 CF 同步记录…")}</p>
+          ) : (
+            <>
+              <RatingForm
+                rating={cfRating}
+                cfSync={cfSync}
+                onSync={({ cfSync: next, cfRating: rating }) => {
+                  if (rating !== currentRating.current) applyRating(rating);
+                  if (cfSync?.syncedAt !== next?.syncedAt) {
+                    setPage(1);
+                    ability.refresh();
+                  }
+                  setCfSync(next);
+                }}
+                onSaved={(rating) => {
+                  applyRating(rating);
+                  setRatingModal(false);
+                  setToast("个人等级分已保存，选题难度已更新");
+                }}
+              />
+              <XcpcProfileForm />
+            </>
+          )}
+        </Modal>
+      )}
       {passwordModal && (
         <Modal label={ui("修改密码")} closeLabel={ui("关闭修改密码")} onClose={()=>setPasswordModal(false)}>
           <PasswordForm
@@ -869,6 +1036,7 @@ function Workspace({
       )}
       {finish && session && (
         <FinishModal
+          key={session.id}
           session={session}
           takeaway={takeaway}
           setTakeaway={setTakeaway}

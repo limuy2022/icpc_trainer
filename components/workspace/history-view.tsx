@@ -2,9 +2,11 @@
 import { t as ui, currentLocale, useLocale } from "@/lib/locale"
 import DifficultyBadge from "@/components/difficulty-badge"
 import type { Session } from "@/lib/types"
-import {} from "@/lib/types"
-import type {} from "react"
-import { useRef } from "react"
+import {
+  filterHistorySessions,
+  type HistoryOutcome,
+} from "@/lib/workspace-filters"
+import { useRef, useState } from "react"
 import {
   ArrowRight,
   ArrowUpRight,
@@ -21,6 +23,7 @@ const outcomes = {
   assisted: "提示后解出",
   review: "待重练",
 }
+const outcomeFilters = ["all", "review", "independent", "assisted"] as const
 const fmt = (seconds: number) =>
   `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`
 
@@ -49,6 +52,17 @@ export default function HistoryView({
 }) {
   useLocale()
   const importInput = useRef<HTMLInputElement>(null)
+  const [query, setQuery] = useState("")
+  const [outcome, setOutcome] = useState<HistoryOutcome>("all")
+  const [mode, setMode] = useState<"list" | "wall">("list")
+  const isWall = mode === "wall"
+  const filtered = filterHistorySessions(
+    isWall ? sessions : trainingSessions,
+    query,
+    outcome,
+    isWall,
+  )
+  const hasFilters = Boolean(query.trim()) || outcome !== "all"
   return (
     <>
       <main className="main-content history-page">
@@ -76,6 +90,56 @@ export default function HistoryView({
             {ui("导出记录")}
           </button>
         </div>
+        {sessions.length > 0 && (
+          <div className="history-toolbar">
+            <div
+              className="workspace-switcher"
+              role="group"
+              aria-label={ui("记录视图")}
+            >
+              <button
+                type="button"
+                aria-pressed={!isWall}
+                onClick={() => setMode("list")}
+              >
+                {ui("训练列表")}
+              </button>
+              <button
+                type="button"
+                aria-pressed={isWall}
+                onClick={() => setMode("wall")}
+              >
+                {ui("观察金句墙")}
+              </button>
+            </div>
+            <div className="workspace-filters">
+              <input
+                type="search"
+                aria-label={ui("搜索训练记录")}
+                placeholder={ui("搜索题号、题名、金句或笔记")}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+              <select
+                aria-label={ui("筛选训练结果")}
+                value={outcome}
+                onChange={(event) =>
+                  setOutcome(
+                    outcomeFilters.find(
+                      (option) => option === event.target.value,
+                    ) ?? "all",
+                  )
+                }
+              >
+                {outcomeFilters.map((option) => (
+                  <option key={option} value={option}>
+                    {option === "all" ? ui("全部") : ui(outcomes[option])}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        )}
         {!sessions.length ? (
           <div className="empty large-empty">
             <NotebookPen size={36} />
@@ -85,6 +149,28 @@ export default function HistoryView({
               <ArrowRight size={15} />
             </button>
           </div>
+        ) : filtered.length === 0 && (hasFilters || isWall) ? (
+          <div className="history-group-empty" role="status">
+            {hasFilters
+              ? ui("没有符合筛选条件的记录。")
+              : ui("还没有留下观察金句。")}
+          </div>
+        ) : isWall ? (
+          <div className="takeaway-wall">
+            {filtered.map((session) => (
+              <article key={session.id}>
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => resume(session)}
+                >
+                  {session.problem.id} · {session.problem.name}
+                  <ArrowUpRight aria-hidden="true" size={14} />
+                </button>
+                <p>{session.takeaway.trim()}</p>
+              </article>
+            ))}
+          </div>
         ) : (
           <div className="history-groups">
             {[
@@ -92,7 +178,7 @@ export default function HistoryView({
                 title: ui("未完成"),
                 subtitle: ui("接着上次的观察，继续向前一步。"),
                 icon: Clock3,
-                items: trainingSessions.filter(
+                items: filtered.filter(
                   (s) => s.outcome === "training" || s.outcome === "review",
                 ),
                 empty: ui("目前没有未完成的训练，去挑一道新题吧。"),
@@ -102,94 +188,102 @@ export default function HistoryView({
                 title: ui("已完成"),
                 subtitle: ui("已经走通的题，和留下的思考。"),
                 icon: CheckCircle2,
-                items: completed,
+                items: filtered.filter(
+                  (s) =>
+                    s.outcome === "independent" || s.outcome === "assisted",
+                ),
                 empty: ui("完成训练并标记解出后，会收录在这里。"),
                 kind: "finished",
               },
-            ].map((group) => (
-              <section
-                className={"history-group " + group.kind}
-                key={group.kind}
-              >
-                <div className="history-group-heading">
-                  <div>
-                    <h2>
-                      <group.icon size={18} />
-                      {group.title}
-                      <span>{group.items.length}</span>
-                    </h2>
-                    <p>{group.subtitle}</p>
+            ]
+              .filter((group) => !hasFilters || group.items.length > 0)
+              .map((group) => (
+                <section
+                  className={"history-group " + group.kind}
+                  key={group.kind}
+                >
+                  <div className="history-group-heading">
+                    <div>
+                      <h2>
+                        <group.icon size={18} />
+                        {group.title}
+                        <span>{group.items.length}</span>
+                      </h2>
+                      <p>{group.subtitle}</p>
+                    </div>
                   </div>
-                </div>
-                {group.items.length ? (
-                  <div className="history-list">
-                    {group.items.map((s) => (
-                      <article key={s.id}>
-                        <div className="history-date">
-                          {new Date(s.createdAt).toLocaleDateString(
-                            currentLocale(),
-                            {
-                              month: "short",
-                              day: "numeric",
-                            },
-                          )}
-                          <span>CF {s.problem.rating}</span>
-                        </div>
-                        <div className="history-main">
-                          <h3>
-                            <span>{s.problem.id}</span>
-                            {s.problem.name}
-                          </h3>
-                          <div>
-                            <DifficultyBadge rating={s.problem.rating} />
-                            <span className={"outcome " + s.outcome}>
-                              {ui(outcomes[s.outcome])}
-                            </span>
-                            <span>
-                              <Clock3 size={13} />
-                              {fmt(
-                                s.elapsed +
-                                  (s.startedAt
-                                    ? Math.max(
-                                        0,
-                                        Math.floor(
-                                          (nowStamp() - s.startedAt) / 1000,
-                                        ),
-                                      )
-                                    : 0),
-                              )}
-                            </span>
-                            <span>
-                              {s.hints === 4
-                                ? ui("已查看解法")
-                                : ui("{0} 级提示", [s.hints])}
-                            </span>
-                            <span>
+                  {group.items.length ? (
+                    <div className="history-list">
+                      {group.items.map((s) => (
+                        <article key={s.id}>
+                          <div className="history-date">
+                            {new Date(s.createdAt).toLocaleDateString(
+                              currentLocale(),
                               {
-                                s.messages.filter((m) => m.role === "user")
-                                  .length
-                              }{" "}
-                              {ui("轮思考")}
-                            </span>
+                                month: "short",
+                                day: "numeric",
+                              },
+                            )}
+                            <span>CF {s.problem.rating}</span>
                           </div>
-                          {s.takeaway && <p>{s.takeaway}</p>}
-                        </div>
-                        <button className="row-start" onClick={() => resume(s)}>
-                          {s.outcome === "training"
-                            ? ui("继续训练")
-                            : s.outcome === "review"
-                              ? ui("重新练习")
-                              : ui("查看复盘")}
-                          <ArrowUpRight size={15} />
-                        </button>
-                      </article>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="history-group-empty">{group.empty}</div>
-                )}
-              </section>
-            ))}
+                          <div className="history-main">
+                            <h3>
+                              <span>{s.problem.id}</span>
+                              {s.problem.name}
+                            </h3>
+                            <div>
+                              <DifficultyBadge rating={s.problem.rating} />
+                              <span className={"outcome " + s.outcome}>
+                                {ui(outcomes[s.outcome])}
+                              </span>
+                              <span>
+                                <Clock3 size={13} />
+                                {fmt(
+                                  s.elapsed +
+                                    (s.startedAt
+                                      ? Math.max(
+                                          0,
+                                          Math.floor(
+                                            (nowStamp() - s.startedAt) / 1000,
+                                          ),
+                                        )
+                                      : 0),
+                                )}
+                              </span>
+                              <span>
+                                {s.hints === 4
+                                  ? ui("已查看解法")
+                                  : ui("{0} 级提示", [s.hints])}
+                              </span>
+                              <span>
+                                {
+                                  s.messages.filter((m) => m.role === "user")
+                                    .length
+                                }{" "}
+                                {ui("轮思考")}
+                              </span>
+                            </div>
+                            {s.takeaway && <p>{s.takeaway}</p>}
+                          </div>
+                          <button
+                            className="row-start"
+                            onClick={() => resume(s)}
+                          >
+                            {s.outcome === "training"
+                              ? ui("继续训练")
+                              : s.outcome === "review"
+                                ? ui("重新练习")
+                                : ui("查看复盘")}
+                            <ArrowUpRight size={15} />
+                          </button>
+                        </article>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="history-group-empty">{group.empty}</div>
+                  )}
+                </section>
+              ))}
           </div>
         )}
         <div className="history-data-heading">

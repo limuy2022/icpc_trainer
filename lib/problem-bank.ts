@@ -65,19 +65,22 @@ export function filterProblems(
     min: number;
     max: number;
     tags: string[];
+    matchAnyTag?: boolean;
     query: string;
     sort: string;
     excluded?: Set<string>;
   },
 ) {
-  const { min, max, tags, query, sort, excluded } = options;
+  const { min, max, tags, matchAnyTag, query, sort, excluded } = options;
   const q = query.toLowerCase().trim();
   return problems
     .filter(
       (p) =>
         p.rating >= min &&
         p.rating <= max &&
-        tags.every((t) => p.tags.includes(t)) &&
+        (!tags.length || (matchAnyTag
+          ? tags.some((tag) => p.tags.includes(tag))
+          : tags.every((tag) => p.tags.includes(tag)))) &&
         (!q || `${p.id} ${p.name}`.toLowerCase().includes(q)) &&
         !excluded?.has(p.id),
     )

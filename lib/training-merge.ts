@@ -1,4 +1,5 @@
 import { normalizeSessionStatement } from "./statement-header"
+import { bottleneckTags, normalizeBottlenecks } from "./bottlenecks"
 import type { Session, Message } from "./types"
 export type RecoveredVersion = {
   field: string
@@ -137,6 +138,7 @@ export function mergeTraining(
             "messages",
             "messagesVersion",
             "recoveredVersions",
+            "bottlenecks",
           ] as SessionKey[]
         ).includes(key)
       )
@@ -207,6 +209,21 @@ export function mergeTraining(
         continue
       }
       recover({ field: key, value: rv, savedAt: new Date().toISOString() })
+    }
+    const baseTags = normalizeBottlenecks(b?.bottlenecks) ?? []
+    const localTags = normalizeBottlenecks(l.bottlenecks)
+    const remoteTags = normalizeBottlenecks(r.bottlenecks)
+    if (localTags && remoteTags) {
+      // Keep independent additions and respect removals of baseline tags.
+      result.bottlenecks = bottleneckTags.filter((tag) =>
+        baseTags.includes(tag)
+          ? localTags.includes(tag) && remoteTags.includes(tag)
+          : localTags.includes(tag) || remoteTags.includes(tag),
+      )
+    } else if (localTags ?? remoteTags) {
+      result.bottlenecks = localTags ?? remoteTags
+    } else {
+      delete result.bottlenecks
     }
     const lv = l.messagesVersion || "",
       rv = r.messagesVersion || ""

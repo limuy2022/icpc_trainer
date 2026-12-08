@@ -18,9 +18,11 @@ export type Problem = {
   solvedCount: number;
 };
 export type Message = { role: "user" | "assistant"; content: string; reasoning?: string; generationId?:string; lessonStage?:string; sources?:{title:string;url:string}[] };
+export type BottleneckTag = "modeling" | "algorithm" | "proof" | "implementation" | "reading";
 export type Session = {
   kind?:"assistant";
   assistantTitle?:string;
+  blindBox?: boolean;
   assistantArchived?:boolean;
   useLearningMemory?:boolean;
   lesson?:{topicId:string;stage:string;completed:string[];mastery:"learning"|"explain"|"implement";mastered?:boolean;lastPracticedAt?:string};
@@ -43,6 +45,7 @@ export type Session = {
   completedAt?: string;
   outcome: "training" | "independent" | "assisted" | "review";
   takeaway: string;
+  bottlenecks?: BottleneckTag[];
   recoveredVersions?: { field: string; value: unknown; savedAt: string }[];
 };
 export const tagLabels: Record<string, string> = {

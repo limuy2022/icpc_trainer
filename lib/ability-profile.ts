@@ -1,5 +1,9 @@
 import { assistantTopics } from "./assistant"
-import { isLessonMastered, lessonCatalog } from "./lessons"
+import {
+  isLessonDeferred,
+  isLessonMastered,
+  lessonCatalog,
+} from "./lessons"
 import type { LearnerMemory, Mastery } from "./learner-memory"
 import { tagLabels, type Problem, type Session } from "./types"
 import type { XcpcCategory, XcpcProfile } from "./xcpc-profile"
@@ -268,7 +272,7 @@ export function buildAbilityProfile({
 
   const lessons = sessions.flatMap((session) => {
     const topic = session.lesson && catalogById.get(session.lesson.topicId)
-    return topic && session.lesson
+    return topic && session.lesson && !isLessonDeferred(session.lesson)
       ? [
           {
             topic,

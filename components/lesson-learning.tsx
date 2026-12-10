@@ -4,65 +4,154 @@ import {useState} from "react";
 import LessonWiki from "./lesson-wiki";
 import LessonPracticePanel from "./lesson-practice-panel";
 import {t as ui,useLocale} from "@/lib/locale";
-import {lessonCatalog,lessonChapters,lessonStages,completeLessonStage,isLessonMastered} from "@/lib/lessons";
+import {
+  lessonCatalog,
+  lessonChapters,
+  lessonStages,
+  completeLessonStage,
+  lessonStatus,
+  type LessonStatus,
+} from "@/lib/lessons";
 import type {Problem,Session} from "@/lib/types";
-export function LessonLibrary({sessions,ready,onStart,onMasteryChange}:{
-  sessions:Session[];
-  ready:boolean;
-  onStart:(topicId:string)=>void;
-  onMasteryChange:(topicId:string,mastered:boolean)=>void;
-}){
+export function LessonLibrary({
+  sessions,
+  ready,
+  onStart,
+  onMasteryChange,
+  onDeferChange,
+}: {
+  sessions: Session[];
+  ready: boolean;
+  onStart: (topicId: string) => void;
+  onMasteryChange: (topicId: string, mastered: boolean) => void;
+  onDeferChange: (topicId: string, deferred: boolean) => void;
+}) {
   useLocale();
-  const [mastered,setMastered]=useState(false);
-  const [chapter,setChapter]=useState("");
-  const [search,setSearch]=useState("");
-  const saved=new Map(sessions.flatMap(session=>session.lesson?[[session.lesson.topicId,session] as const]:[]));
-  const masteredCount=lessonCatalog.filter(topic=>isLessonMastered(saved.get(topic.id)?.lesson)).length;
-  const query=search.trim().toLowerCase();
-  const visible=lessonCatalog.filter(topic=>
-    isLessonMastered(saved.get(topic.id)?.lesson)===mastered &&
-    (!chapter||topic.chapter===chapter) &&
-    [topic.name,ui(topic.name),topic.path].some(value=>value.toLowerCase().includes(query)),
+  const [status, setStatus] = useState<LessonStatus>("unmastered");
+  const [chapter, setChapter] = useState("");
+  const [search, setSearch] = useState("");
+  const saved = new Map(sessions.flatMap(session => (session.lesson ? [[session.lesson.topicId, session] as const] : [])));
+  const statusByTopic = new Map(lessonCatalog.map(topic => [topic.id, lessonStatus(saved.get(topic.id)?.lesson)]));
+  let masteredCount = 0;
+  let deferredCount = 0;
+  for (const current of statusByTopic.values()) {
+    if (current === "mastered") masteredCount += 1;
+    else if (current === "deferred") deferredCount += 1;
+  }
+  const unmasteredCount = lessonCatalog.length - masteredCount - deferredCount;
+  const query = search.trim().toLowerCase();
+  const visible = lessonCatalog.filter(
+    topic =>
+      statusByTopic.get(topic.id) === status &&
+      (!chapter || topic.chapter === chapter) &&
+      [topic.name, ui(topic.name), topic.path].some(value => value.toLowerCase().includes(query)),
   );
 
-  return <main className="main-content lesson-library">
-    <div className="section-title">
-      <div><h1>{ui("专题学习")}</h1><p>{ui("按 OI Wiki 目录学习，随时标记已掌握的专题。")}</p></div>
-      <a className="secondary" href={OI_WIKI_ORIGIN+"/"} target="_blank" rel="noreferrer">OI Wiki ↗</a>
-    </div>
-    <div className="lesson-library-controls">
-      <div className="lesson-status-filter" role="group" aria-label={ui("掌握状态")}>
-        <button type="button" className="secondary" aria-pressed={!mastered} onClick={()=>setMastered(false)}>{ui("未掌握")} <span>{lessonCatalog.length-masteredCount}</span></button>
-        <button type="button" className="secondary" aria-pressed={mastered} onClick={()=>setMastered(true)}>{ui("已掌握")} <span>{masteredCount}</span></button>
+  return (
+    <main className="main-content lesson-library">
+      <div className="section-title">
+        <div>
+          <h1>{ui("专题学习")}</h1>
+          <p>{ui("按 OI Wiki 目录学习，随时标记已掌握或暂不需要的专题。")}</p>
+        </div>
+        <a className="secondary" href={OI_WIKI_ORIGIN + "/"} target="_blank" rel="noreferrer">
+          OI Wiki ↗
+        </a>
       </div>
-      <select aria-label={ui("OI Wiki 栏目")} value={chapter} onChange={event=>setChapter(event.target.value)}>
-        <option value="">{ui("全部栏目")}</option>
-        {lessonChapters.map(name=><option key={name} value={name}>{ui(name)}</option>)}
-      </select>
-      <input type="search" aria-label={ui("搜索专题")} placeholder={ui("搜索专题")} value={search} onChange={event=>setSearch(event.target.value)}/>
-    </div>
-    {ready&&visible.length===0&&<p className="muted" role="status">{ui("没有符合条件的专题")}</p>}
-    {ready&&lessonChapters.map(name=>{
-      const topics=visible.filter(topic=>topic.chapter===name);
-      if(!topics.length)return null;
-      return <section key={name} className="lesson-chapter">
-        <h2>{ui(name)} <small>{topics.length}</small></h2>
-        <ul>{topics.map(topic=>{
-          const session=saved.get(topic.id);
-          const count=session?.lesson?.completed.length??0;
-          return <li key={topic.id} className="lesson-row">
-            <div className="lesson-row-title">
-              <button type="button" onClick={()=>onStart(topic.id)}>{ui(topic.name)}</button>
-              {count>0&&<small aria-label={ui("学习进度")}>{count} / {lessonStages.length}</small>}
-            </div>
-            <button type="button" className="secondary" onClick={()=>onMasteryChange(topic.id,!mastered)}>
-              {ui(mastered?"标记为未掌握":"标记为已掌握")}
-            </button>
-          </li>;
-        })}</ul>
-      </section>;
-    })}
-  </main>;
+      <div className="lesson-library-controls">
+        <div className="lesson-status-filter" role="group" aria-label={ui("掌握状态")}>
+          <button type="button" className="secondary" aria-pressed={status === "unmastered"} onClick={() => setStatus("unmastered")}>
+            {ui("未掌握")} <span>{unmasteredCount}</span>
+          </button>
+          <button type="button" className="secondary" aria-pressed={status === "mastered"} onClick={() => setStatus("mastered")}>
+            {ui("已掌握")} <span>{masteredCount}</span>
+          </button>
+          <button type="button" className="secondary" aria-pressed={status === "deferred"} onClick={() => setStatus("deferred")}>
+            {ui("暂不需要")} <span>{deferredCount}</span>
+          </button>
+        </div>
+        <select aria-label={ui("OI Wiki 栏目")} value={chapter} onChange={event => setChapter(event.target.value)}>
+          <option value="">{ui("全部栏目")}</option>
+          {lessonChapters.map(name => (
+            <option key={name} value={name}>
+              {ui(name)}
+            </option>
+          ))}
+        </select>
+        <input
+          type="search"
+          aria-label={ui("搜索专题")}
+          placeholder={ui("搜索专题")}
+          value={search}
+          onChange={event => setSearch(event.target.value)}
+        />
+      </div>
+      {ready && visible.length === 0 && (
+        <p className="muted" role="status">
+          {ui("没有符合条件的专题")}
+        </p>
+      )}
+      {ready &&
+        lessonChapters.map(name => {
+          const topics = visible.filter(topic => topic.chapter === name);
+          if (!topics.length) return null;
+          return (
+            <section key={name} className="lesson-chapter">
+              <h2>
+                {ui(name)} <small>{topics.length}</small>
+              </h2>
+              <ul>
+                {topics.map(topic => {
+                  const session = saved.get(topic.id);
+                  const count = session?.lesson?.completed.length ?? 0;
+                  return (
+                    <li key={topic.id} className="lesson-row">
+                      <div className="lesson-row-title">
+                        <button type="button" onClick={() => onStart(topic.id)}>
+                          {ui(topic.name)}
+                        </button>
+                        {count > 0 && (
+                          <small aria-label={ui("学习进度")}>
+                            {count} / {lessonStages.length}
+                          </small>
+                        )}
+                      </div>
+                      <div className="lesson-row-actions">
+                        {status === "unmastered" && (
+                          <>
+                            <button type="button" className="secondary" onClick={() => onDeferChange(topic.id, true)}>
+                              {ui("标记为暂不需要")}
+                            </button>
+                            <button type="button" className="secondary" onClick={() => onMasteryChange(topic.id, true)}>
+                              {ui("标记为已掌握")}
+                            </button>
+                          </>
+                        )}
+                        {status === "mastered" && (
+                          <button type="button" className="secondary" onClick={() => onMasteryChange(topic.id, false)}>
+                            {ui("标记为未掌握")}
+                          </button>
+                        )}
+                        {status === "deferred" && (
+                          <>
+                            <button type="button" className="secondary" onClick={() => onDeferChange(topic.id, false)}>
+                              {ui("恢复为未掌握")}
+                            </button>
+                            <button type="button" className="secondary" onClick={() => onMasteryChange(topic.id, true)}>
+                              {ui("标记为已掌握")}
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          );
+        })}
+    </main>
+  );
 }
 export function LessonProgress({
   session,

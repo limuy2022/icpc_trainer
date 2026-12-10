@@ -9,7 +9,13 @@ try {
  const {translate:t}=await import(join(dir,'i18n.mjs'));
  assert.equal(t('训练记录','zh-CN'),'训练记录');assert.equal(t('训练记录','en'),'Training History');
  assert.equal(t('Some user data: 我的算法','en'),'Some user data: 我的算法');
- const entries=JSON.parse(await readFile('lib/locales/en.json','utf8'));
+ const catalog = await readFile('lib/locales/en.json', 'utf8');
+ const entries = JSON.parse(catalog);
+ const keys = [...catalog.matchAll(/("(?:[^"\\]|\\.)*")\s*:/g)].map((match) => JSON.parse(match[1]));
+ assert.equal(keys.length, new Set(keys).size, 'English catalog keys must be unique');
+ assert.equal(t('独立 AC！气球 +1', 'en'), 'Accepted independently! +1 balloon');
+ assert.equal(t('解出成功！气球 +1', 'en'), 'Accepted! +1 balloon');
+ assert.equal(t('{0} 只气球', 'en', [3]), '3 balloons');
  assert.ok(Object.keys(entries).length>=600);
  for(const [key,value] of Object.entries(entries)){
   assert.equal(typeof value,'string',key);assert.ok(value.trim(),key);

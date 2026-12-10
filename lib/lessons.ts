@@ -44,18 +44,63 @@ export const lessonCatalog=Object.entries(oiWiki.chapters).flatMap(([chapter,pag
 export function lessonWikiUrl(path:string){
  return OI_WIKI_ORIGIN+"/"+path.replace(/\/index$/,"")+"/";
 }
-export function isLessonMastered(lesson:Session["lesson"]){
- return lesson?.mastered??(lesson?.mastery==="implement");
+export type LessonStatus = "unmastered" | "mastered" | "deferred";
+
+export function isLessonMastered(lesson: Session["lesson"]) {
+  if (lesson?.deferred) return false;
+  return lesson?.mastered ?? lesson?.mastery === "implement";
 }
+
+export function isLessonDeferred(lesson: Session["lesson"]) {
+  return Boolean(lesson?.deferred) && !lesson?.mastered;
+}
+
+export function lessonStatus(lesson: Session["lesson"]): LessonStatus {
+  if (isLessonMastered(lesson)) return "mastered";
+  if (isLessonDeferred(lesson)) return "deferred";
+  return "unmastered";
+}
+
 export function setLessonMastered(sessions: Session[], topicId: string, mastered: boolean): Session[] {
   const index = sessions.findIndex(session => session.lesson?.topicId === topicId);
   if (index < 0) {
     const session = newLessonSession(topicId);
-    return [{ ...session, lesson: { ...session.lesson!, mastered } }, ...sessions];
+    return [{ ...session, lesson: { ...session.lesson!, mastered, deferred: false } }, ...sessions];
   }
   const lastPracticedAt = mastered ? new Date().toISOString() : sessions[index].lesson?.lastPracticedAt;
   return sessions.map((session, i) =>
-    i === index ? { ...session, lesson: { ...session.lesson!, mastered, lastPracticedAt } } : session,
+    i === index
+      ? {
+          ...session,
+          lesson: {
+            ...session.lesson!,
+            mastered,
+            deferred: mastered ? false : session.lesson?.deferred,
+            lastPracticedAt,
+          },
+        }
+      : session,
+  );
+}
+
+export function setLessonDeferred(sessions: Session[], topicId: string, deferred: boolean): Session[] {
+  const index = sessions.findIndex(session => session.lesson?.topicId === topicId);
+  if (index < 0) {
+    if (!deferred) return sessions;
+    const session = newLessonSession(topicId);
+    return [{ ...session, lesson: { ...session.lesson!, deferred: true, mastered: false } }, ...sessions];
+  }
+  return sessions.map((session, i) =>
+    i === index
+      ? {
+          ...session,
+          lesson: {
+            ...session.lesson!,
+            deferred,
+            mastered: deferred ? false : session.lesson?.mastered,
+          },
+        }
+      : session,
   );
 }
 export function lessonDefinition(value:unknown){const input=value as {topicId?:string;stage?:string}|undefined;if(!input)return undefined;const topic=lessonCatalog.find(t=>t.id===input.topicId),stage=lessonStages.find(s=>s.id===input.stage);return topic&&stage?{topic,stage}:undefined;}
@@ -71,6 +116,7 @@ export function completeLessonStage(session: Session): Session {
     ...session,
     lesson: {
       ...session.lesson,
+      ...(session.lesson.deferred ? { deferred: false } : {}),
       completed: [...new Set([...completed, stage])],
       lastPracticedAt: completed.includes(stage) ? lastPracticedAt : new Date().toISOString(),
       stage: lessonStages[Math.min(index + 1, lessonStages.length - 1)].id,

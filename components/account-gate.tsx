@@ -1,4 +1,5 @@
 "use client"
+import { IcpcBalloonCluster } from "@/components/icpc-balloon"
 import LanguageSwitch from "@/components/language-switch"
 import { t as ui, useLocale } from "@/lib/locale"
 import { api } from "@/lib/api-client"
@@ -146,6 +147,7 @@ export default function AccountGate({
             {ui("思维练习场")}
             <small>ICPC THINKING WORKSPACE</small>
           </span>
+          <IcpcBalloonCluster />
         </div>
         {user ? (
           <>
@@ -192,6 +194,7 @@ export default function AccountGate({
               <input
                 autoComplete="username"
                 autoCapitalize="none"
+                placeholder={ui("输入账号")}
                 required
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
@@ -201,6 +204,7 @@ export default function AccountGate({
               {ui("密码")}
               <input
                 autoComplete={registering ? "new-password" : "current-password"}
+                placeholder={ui(registering ? "设置密码" : "输入密码")}
                 maxLength={200}
                 type="password"
                 required
@@ -216,6 +220,7 @@ export default function AccountGate({
                   autoComplete="new-password"
                   required
                   maxLength={200}
+                  placeholder={ui("再次输入新密码")}
                   value={confirmation}
                   onChange={(e) => setConfirmation(e.target.value)}
                 />
@@ -236,7 +241,7 @@ export default function AccountGate({
             </button>
             <button
               type="button"
-              className="text-button"
+              className="text-button auth-toggle"
               disabled={busy}
               onClick={() => {
                 setRegistering(!registering)

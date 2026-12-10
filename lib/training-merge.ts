@@ -165,6 +165,14 @@ export function mergeTraining(
         const localLesson = lv as NonNullable<Session["lesson"]>,
           remoteLesson = rv as NonNullable<Session["lesson"]>,
           baseLesson = bv as NonNullable<Session["lesson"]> | undefined
+        const mergedMastered =
+          localLesson.mastered === baseLesson?.mastered
+            ? remoteLesson.mastered
+            : localLesson.mastered
+        const mergedDeferred =
+          localLesson.deferred === baseLesson?.deferred
+            ? remoteLesson.deferred
+            : localLesson.deferred
         result.lesson = {
           ...remoteLesson,
           ...localLesson,
@@ -177,10 +185,8 @@ export function mergeTraining(
             localLesson.mastery === (baseLesson?.mastery ?? "learning")
               ? remoteLesson.mastery
               : localLesson.mastery,
-          mastered:
-            localLesson.mastered === baseLesson?.mastered
-              ? remoteLesson.mastered
-              : localLesson.mastered,
+          mastered: mergedMastered,
+          deferred: mergedMastered && mergedDeferred ? false : mergedDeferred,
           lastPracticedAt: [
             localLesson.lastPracticedAt,
             remoteLesson.lastPracticedAt,

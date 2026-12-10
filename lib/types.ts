@@ -25,7 +25,15 @@ export type Session = {
   blindBox?: boolean;
   assistantArchived?:boolean;
   useLearningMemory?:boolean;
-  lesson?:{topicId:string;stage:string;completed:string[];mastery:"learning"|"explain"|"implement";mastered?:boolean;lastPracticedAt?:string};
+   lesson?: {
+    topicId: string;
+    stage: string;
+    completed: string[];
+    mastery: "learning" | "explain" | "implement";
+    mastered?: boolean;
+    deferred?: boolean;
+    lastPracticedAt?: string;
+  };
   assistantProfile?:{style:string;known:string;goal:string;topic:string};
   id: string;
   problem: Problem;

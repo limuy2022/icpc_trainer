@@ -1,7 +1,11 @@
 import { buildAbilityProfile, recommendProblems } from "../lib/ability-profile"
 import type { RecommendationsResponse } from "../lib/api-types"
 import type { LearnerMemory } from "../lib/learner-memory"
-import { isLessonMastered, lessonCatalog } from "../lib/lessons"
+import {
+  isLessonDeferred,
+  isLessonMastered,
+  lessonCatalog,
+} from "../lib/lessons"
 import { getBank } from "../lib/problem-bank"
 import type { Session } from "../lib/types"
 import type { XcpcProfile } from "../lib/xcpc-profile"
@@ -34,7 +38,9 @@ export async function recommendations(request: Request) {
   for (const id of readCfSync(user.id)?.solvedIds ?? []) excludedIds.add(id)
   const activeTopics = new Set(
     sessions.flatMap((session) =>
-      session.lesson && !isLessonMastered(session.lesson)
+      session.lesson &&
+      !isLessonMastered(session.lesson) &&
+      !isLessonDeferred(session.lesson)
         ? [session.lesson.topicId]
         : [],
     ),

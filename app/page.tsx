@@ -15,7 +15,13 @@ import {translationSource} from "@/lib/translation-source";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {newAssistantSession} from "@/lib/assistant";
 import {LessonLibrary} from "@/components/lesson-learning";
-import {newLessonSession,lessonDefinition,lessonCatalog,setLessonMastered} from "@/lib/lessons";
+import {
+  newLessonSession,
+  lessonDefinition,
+  lessonCatalog,
+  setLessonMastered,
+  setLessonDeferred,
+} from "@/lib/lessons";
 import LearnerMemoryEditor from "@/components/learner-memory-editor";
 import BrowserModelManager from "@/components/browser-model-manager";
 import {readBrowserModels,browserModelMetadata,browserCompletion,browserModelPayload,readBrowserPreferences} from "@/lib/browser-models";
@@ -23,6 +29,7 @@ import {protectStatement,restoreStatement} from "@/lib/translation-format";
 import {translationInstructions} from "@/lib/translation-prompt";
 import AccountGate, { PasswordForm, type Account } from "@/components/account-gate";
 import AdminPanel from "@/components/admin-panel";
+import { AcCelebration, type Celebration } from "@/components/ac-celebration";
 import WorkspaceSidebar from "@/components/workspace/sidebar";
 import Modal from "@/components/workspace/modal";
 import ModelSettingsModal from "@/components/workspace/model-settings-modal";
@@ -82,6 +89,8 @@ function Workspace({
     user.id,
   );
   const [memoryOpen,setMemoryOpen]=useState(false);
+  const [celebration, setCelebration] = useState<Celebration | null>(null);
+  const clearCelebration = useCallback(() => setCelebration(null), []);
   const [mobileMenu, setMobileMenu] = useState(false);
   useEffect(() => {
     if (!mobileMenu) return;
@@ -772,9 +781,9 @@ function Workspace({
   }
   function complete(outcome: Session["outcome"], bottlenecks: NonNullable<Session["bottlenecks"]>) {
     if (!session) return;
+    const result = outcome === "independent" && session.hints > 0 ? "assisted" : outcome;
     patch(session.id, {
-      outcome:
-        outcome === "independent" && session.hints > 0 ? "assisted" : outcome,
+      outcome: result,
       takeaway,
       bottlenecks,
       elapsed:
@@ -786,7 +795,12 @@ function Workspace({
       startedAt: null,
     });
     setFinish(false);
-    setToast("训练已记录。站内训练的完成状态由你手动标记。");
+    if (result === "independent" || result === "assisted") {
+      setCelebration({ sessionId: session.id, problem: session.problem, outcome: result });
+      setToast("");
+    } else {
+      setToast("训练已记录。站内训练的完成状态由你手动标记。");
+    }
     openRoute("history");
   }
   return (
@@ -801,6 +815,7 @@ function Workspace({
         pendingReviewCount={
           trainingSessions.filter((s) => s.outcome === "review").length
         }
+        balloonCount={completed.length}
         hasActiveTraining={trainingSessions.some(s=>s.outcome==="training")}
         aiConfigured={aiConfigured}
         cfHandle={cfSync?.handle}
@@ -810,7 +825,7 @@ function Workspace({
         pauseAllAndLogout={async () => { pauseAll(); await save(); await logout(); }}
       />
       <div className="workspace">
-        <header className="topbar">
+        <header className="topbar" data-sticky={view === "bank" || view === "statistics"}>
           <div>
             <button className="mobile-menu-toggle" aria-label={ui("打开导航")} aria-expanded={mobileMenu} aria-controls="workspace-navigation" onClick={() => setMobileMenu(true)}><Menu size={22} /></button>
             <span className="muted">{ui("我的工作台")}</span>
@@ -853,7 +868,23 @@ function Workspace({
             }
           />
         )}
-        {(view==="lessons"||(isLesson&&!session&&loaded))&&<LessonLibrary sessions={sessions} ready={loaded} onStart={startLesson} onMasteryChange={(topicId,mastered)=>setSessions(previous=>setLessonMastered(previous,topicId,mastered))}/>}
+        {(view === "lessons" || (isLesson && !session && loaded)) && (
+          <LessonLibrary
+            sessions={sessions}
+            ready={loaded}
+            onStart={startLesson}
+            onMasteryChange={(topicId, mastered) =>
+              setSessions((previous) =>
+                setLessonMastered(previous, topicId, mastered),
+              )
+            }
+            onDeferChange={(topicId, deferred) =>
+              setSessions((previous) =>
+                setLessonDeferred(previous, topicId, deferred),
+              )
+            }
+          />
+        )}
         {view === "bank" && (
           <BankView
             ability={ability}
@@ -1043,6 +1074,9 @@ function Workspace({
           complete={complete}
           onClose={() => setFinish(false)}
         />
+      )}
+      {celebration && (
+        <AcCelebration key={celebration.sessionId} celebration={celebration} onDone={clearCelebration} />
       )}
       {toast && (
         <div className="toast" role="status">

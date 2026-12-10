@@ -1,4 +1,5 @@
 "use client"
+import { IcpcBalloon } from "@/components/icpc-balloon"
 import LanguageSwitch from "@/components/language-switch"
 import ThemeSwitch from "@/components/theme-switch"
 import { t as ui, useLocale } from "@/lib/locale"
@@ -29,6 +30,7 @@ export default function WorkspaceSidebar({
   navigate,
   hasActiveTraining,
   pendingReviewCount,
+  balloonCount,
   aiConfigured,
   cfHandle,
   setRatingModal,
@@ -44,6 +46,7 @@ export default function WorkspaceSidebar({
   navigate: (view: WorkspaceView) => void
   hasActiveTraining: boolean
   pendingReviewCount: number
+  balloonCount: number
   aiConfigured: boolean
   cfHandle?: string
   setRatingModal: (open: boolean) => void
@@ -92,6 +95,10 @@ export default function WorkspaceSidebar({
             <small>ICPC THINKING LAB</small>
           </span>
         </a>
+        <div className="sidebar-balloon-count">
+          <IcpcBalloon />
+          <span>{ui("{0} 只气球", [balloonCount])}</span>
+        </div>
         <div className="nav-label">WORKSPACE</div>
         <nav>
           {[

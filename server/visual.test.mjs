@@ -24,7 +24,18 @@ try {
  const doc=visualDocument(fragment,true);assert.ok(doc.includes('data-theme="dark"'));assert.ok(doc.includes('icpc-visual-size'));assert.ok(doc.includes("e.source===parent"));
  assert.throws(()=>visualDocument('x'.repeat(MAX_VISUAL_LENGTH+1),false));
  const oversized=renderToStaticMarkup(createElement(Text,{allowVisuals:true,text:fence+'icpc-visual\\n'+'x'.repeat(MAX_VISUAL_LENGTH+1)+'\\n'+fence}));assert.ok(oversized.includes('图示内容过大'));assert.ok(!oversized.includes('<iframe'));
- const sample=visualInstructions.match(/\x60\x60\x60icpc-visual\\n([\\s\\S]*?)\x60\x60\x60/)[1];assert.ok(sample.includes('下一步'));assert.doesNotThrow(()=>new Function(sample.match(/<script>([\\s\\S]*?)<\\/script>/)[1]));
+ const sample=visualInstructions.match(/\x60\x60\x60icpc-visual\\n([\\s\\S]*?)\x60\x60\x60/)[1];
+ const trace=JSON.parse(sample);
+ const diagram=(data,allowVisuals=true)=>renderToStaticMarkup(createElement(Text,{allowVisuals,text:fence+'icpc-visual\\n'+JSON.stringify(data)+'\\n'+fence}));
+ assert.ok(diagram(trace).includes('演示进度'));
+ assert.ok(!diagram(trace,false).includes('trace-stage'));
+ assert.ok(diagram({...trace,columns:3}).includes('0,2'));
+ assert.ok(diagram({...trace,edges:[[0,1]],directed:true}).includes('marker-end'));
+ for(const bad of [{active:[5]},{links:[0]},{values:[1]},{labels:{5:'x'}}]){
+   const html=diagram({...trace,steps:[{note:'x',...bad}]});
+   assert.ok(html.includes('下标越界')&&!html.includes('<iframe'));
+ }
+ assert.ok(!diagram({...trace,title:'<script>alert(1)</script>'}).includes('<script>'));
  console.log('PASS: assistant-only visual fences, opaque sandbox, restrictive CSP, exact source, theme bridge, size limit and prompt example');
  `,resolveDir:process.cwd(),loader:'tsx'},bundle:true,platform:'node',format:'esm',jsx:'automatic',outfile:join(dir,'test.mjs'),external:['node:*'],banner:{js:"import {createRequire} from 'node:module';const require=createRequire(import.meta.url);"}});
  await import(join(dir,'test.mjs'));

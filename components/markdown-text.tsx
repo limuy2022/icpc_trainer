@@ -37,7 +37,8 @@ function CodeBlock({children,node,allowVisuals=false}: {children?:ReactNode;node
   const language=(Array.isArray(classes)?classes:[]).map(String).find(value=>value.startsWith("language-"))?.slice(9)||"";
   if (allowVisuals && language === VISUAL_LANGUAGE && code) {
     const plain = (node: Element["children"][number]): string => node.type === "text" ? node.value : "children" in node ? node.children.map(plain).join("") : "";
-    return <CoachVisual source={code.children.map(plain).join("")} />;
+    const source=code.children.map(plain).join("");
+    return <CoachVisual key={source} source={source} />;
   }
   const label=languageNames[language] || (/^(cpp|c\+\+)/i.test(language)?"C++":language||ui("代码"));
   return <figure className="code-block"><figcaption><span>{ui(label)}</span><button type="button" aria-label={ui("复制代码")} onClick={async()=>{

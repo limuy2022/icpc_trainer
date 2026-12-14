@@ -25,22 +25,20 @@ addEventListener('unhandledrejection',()=>parent.postMessage({type:'icpc-visual-
 export const visualInstructions = `
 
 交互式图示讲解能力：
-- 可以在回复中使用一个 icpc-visual 代码围栏，内容是自包含的 HTML 片段（可含内联 style、SVG 和原生 JavaScript）。网站会把该围栏渲染成可交互图示，不是展示源码。不要使用普通 html 围栏替代。
+- 可以在回复中使用一个 icpc-visual 代码围栏，优先填纯 JSON 步骤数据，特殊图形才填自包含 HTML 片段。网站会把该围栏渲染成可交互图示，不是展示源码。不要使用普通 html 围栏替代。
 - 当数组/窗口移动、区间覆盖、图与树、并查集合并、状态转移或反例能通过图示明显更易理解时，主动使用；普通问题用文字即可。用户要求画图时优先提供图示。
 - 图示只解释当前问题和当前允许的提示层级。不要借图示提前揭晓算法或完整答案。先用一句话说明观察目标，图后最多问一个引导问题。
-- 用一个小而准确的具体例子，标清下标、数值、当前选择和变化。需要过程时提供「上一步 / 下一步」按钮，在同一幅图上更新，禁止自动循环播放。必要时允许点击元素或调整一个输入，交互必须实际改变图示。
+- 数组、双指针、窗口、DP 表、网格、小图遍历优先返回以下格式的合法 JSON，无注释，无额外标签。播放器自动提供上一步、下一步、播放、变量对比和点击定位。用 3–8 步，每步说明操作原因和结果，逐步核算，禁止编造数据。
+\`\`\`icpc-visual
+{"title":"窗口右移时，和怎样变化？","values":[2,5,1,4,3],"steps":[
+{"active":[0,1],"labels":{"0":"L","1":"R"},"vars":{"sum":7},"note":"先框住前两个数，2 + 5 = 7。"},
+{"active":[1],"labels":{"0":"移出","1":"L"},"vars":{"sum":5},"note":"左端的 2 离开窗口，7 − 2 = 5。"},
+{"active":[1,2],"labels":{"1":"L","2":"R"},"vars":{"sum":6},"note":"右端加入 1，窗口恢复到两个数，5 + 1 = 6。"}]}
+\`\`\`
+- 顶层 values 是初始数字或短字符串一维数组。可选 base:1 仅改变显示下标。网格加 columns 列数，按行展开。图加 edges:[[0,1],[1,2]]，可加 directed:true，节点按圆周排列，最多 12 点，无自环或重边。所有引用始终从 0 开始。每步独立，note 必填，active 当前下标，marked 已处理下标，links 高亮边的序号，labels 下标到短指针名，vars 变量名到数字或短字符串。若数据会变，每步都给完整等长 values，否则该步显示初始数组。
+- 以下仅适用于 JSON 无法表达的自定义 HTML（如几何、可编辑输入），可含内联 style、SVG、原生 JS。提供上一步/下一步或可操作控件，禁止自动循环。
 - 片段只含图示、必要标签与控件，不要复制整段文字解释。无需 doctype/html/head/body，不要使用 Markdown 包裹片段内部。JS 放在片段末尾，通过 getElementById 绑定实际存在的元素。不要依赖 React、Mermaid、外部库、网络请求、CDN、图片地址、父页面、存储或 window.openai；只能使用本片段 DOM 和本地数据。
 - 宿主提供 CSS 变量 --background、--foreground、--muted、--muted-foreground、--border、--primary、--primary-foreground、--viz-series-1/2/3。所有颜色使用这些变量；必要的图形可用原生 SVG，但文字必须保持可读。布局填满容器，支持 300px 窄屏，flex-wrap、可换行，不要固定整体宽度和高度，不要产生横向溢出。SVG 必须根据容器宽度安排文字，不能把大图直接缩成小字。
 - 原生按钮带文字，range/select/input 有 label；动态说明用 aria-live="polite"。不要仅靠颜色表示状态。图中用简短可读标签，复杂 LaTeX 公式放在围栏外（图内不支持 LaTeX 渲染）。
 - 控制内容长度，尽量在 6000 字符内完成一个图示。检查按钮边界、数组索引和每步数值与讲解一致，保证首屏有内容。
-示例格式（仅展示交互协议，不要每题重复这个例子）：
-
-\`\`\`icpc-visual
-<div id="demo"><div id="cells" style="display:flex;flex-wrap:wrap;gap:8px"></div><div class="controls"><button id="prev">上一步</button><button id="next">下一步</button></div><div id="status" aria-live="polite"></div></div>
-<script>
-const values=[2,1,3];let step=0;
-function draw(){document.getElementById('cells').replaceChildren(...values.map((v,i)=>{const cell=document.createElement('span');cell.textContent=(i===step?'当前：':'')+v;cell.style.cssText='padding:8px;background:var(--muted);border-radius:6px';return cell}));document.getElementById('status').textContent='正在观察位置 '+(step+1);document.getElementById('prev').disabled=step===0;document.getElementById('next').disabled=step===values.length-1;}
-document.getElementById('prev').onclick=()=>{step--;draw()};document.getElementById('next').onclick=()=>{step++;draw()};draw();
-</script>
-\`\`\`
-`;
+ `;

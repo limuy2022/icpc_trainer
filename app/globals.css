@@ -4941,3 +4941,37 @@ html[data-theme="dark"] :is(.usage-cards article, .daily-plan-slot, .ability-car
 @media (prefers-reduced-motion: reduce) {
   .ac-balloons { display: none; }
 }
+
+.coach-visual:fullscreen { overflow:auto; border:0; border-radius:0; padding:clamp(4px,3vw,48px); }
+.coach-visual:fullscreen > * { max-width:1040px; margin-inline:auto; }
+.visual-actions,.trace-heading,.trace-key,.trace-vars,.trace-controls,.trace-controls button {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.trace { --soft:color-mix(in srgb,var(--green) 10%,var(--paper)); font-size:14px; line-height:1.55; padding:14px; overflow-wrap:anywhere; }
+.trace-heading {justify-content:space-between;font-size:16px;margin-bottom:12px}
+.trace-heading span,.trace-vars span {font:600 13px/1.5 ui-monospace,monospace;color:var(--green);padding:3px 8px;background:var(--soft);border-radius:6px}
+.trace-stage {overflow:auto;border:1px solid var(--line);border-radius:10px;background:radial-gradient(circle,var(--line) 1px,transparent 1px) 0 0 / 14px 14px,var(--bg);padding:16px 10px}
+.trace-board {position:relative;display:grid;gap:7px;margin:auto;width:max-content;min-width:min(100%, 420px)}
+.trace-board:has(svg) {min-width:0}
+.trace-cell {display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;gap:3px;min-width:0;max-width:92px;color:var(--ink);font:600 17px/1.3 ui-monospace,monospace}
+.trace-cell:disabled {opacity:1;cursor:default}
+.trace-cell small {display:block;min-height:18px;font-size:12px;color:var(--green)}
+.trace-cell span,.trace-key span:before {background:var(--paper);border:1px solid color-mix(in srgb,var(--green) 25%,var(--line));border-radius:9px;transition:transform .2s}
+.trace-cell span {display:grid;place-items:center;min-height:46px;padding:4px}
+.trace-cell[data-state=active] span {outline:1px solid var(--green);outline-offset:2px}
+.trace-cell:not(:disabled):hover span {transform:translateY(-2px);outline:2px solid var(--green);outline-offset:2px}
+.trace-board svg ~ button {width:44px;height:44px}
+.trace-board svg ~ button span {border-radius:50%;min-height:44px;font-size:14px;overflow:auto}
+.trace-board svg ~ button small {position:absolute;bottom:100%;width:100%;background:var(--bg)}
+.trace-board svg ~ button .trace-old {top:100%;bottom:auto}
+.trace [data-state=active] span,.trace-key [data-state=active]:before,.trace-controls .trace-play {color:var(--paper);background:var(--green);border-color:var(--green)}
+.trace [data-state=marked] span,.trace-key [data-state=marked]:before {background:var(--soft);border:2px dashed var(--green)}
+.trace-key {font-size:12px;margin:10px 0;color:var(--green);gap:12px}
+.trace-key span:before {content:"";display:inline-block;width:12px;height:12px;border-radius:4px;vertical-align:-1px;margin-right:5px}
+.trace-status {border-left:3px solid var(--green);padding:4px 10px;margin:14px 0}
+.trace-vars {margin-bottom:6px}
+.trace-vars em {font-style:normal;font-weight:400}
+.trace-controls {justify-content:center}
+.trace-controls input {width:100%;accent-color:var(--green);cursor:pointer;height:22px}
+.trace-controls button,.trace-controls select {justify-content:center;border-radius:8px;background:var(--bg);color:var(--ink);border:1px solid var(--line);min-height:40px;min-width:38px;padding:4px}
+.trace-controls .trace-play {padding-inline:14px}
+.trace-controls select {margin-left:auto}
+@media (prefers-reduced-motion:reduce) {.trace * {transition:none}}

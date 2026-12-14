@@ -164,7 +164,7 @@ By default, no model call is made without an official reference. Users may expli
 
 Titles and time/memory limits are stored separately; coaching and translation receive the body. Translations protect formulas, samples, and images and can be checked against the original. Statements, notes, and conversations are sent to the selected model provider. AI can be wrong; the application is not an online judge.
 
-Interactive `icpc-visual` blocks contain HTML/SVG/JavaScript rendered in a sandboxed iframe without same-origin privileges and with CSP restrictions on network requests. Only AI replies enable these blocks. Replay and source inspection are available; correctness depends on the model.
+Only AI replies enable `icpc-visual` blocks. Arrays, grids and small graphs can use JSON steps with playback speed controls, scrubbing, item navigation and variable comparisons. Legacy and custom HTML/SVG/JavaScript still run in a sandboxed iframe without same-origin privileges and with CSP restrictions on network requests. Both formats support reset, source inspection and fullscreen where available. Check model-generated values and explanations for accuracy.
 
 Luogu-style colored difficulty labels are **approximate CF problem-rating bands**, not official Luogu ratings or conversions of contestant ratings. See [`lib/difficulty.ts`](lib/difficulty.ts).
 
